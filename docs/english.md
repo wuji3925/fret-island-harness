@@ -46,4 +46,8 @@ From a source checkout, run `python -m examples.benchmark runs/synthetic --expan
 
 For overlapping guitar parts, try `--refine --decoder context`. A small, pitch-shared network uses harmonic changes at two time scales and neighbouring attacks. NumPy runs the included coefficients. To compare it with `strings`, run `python -m examples.benchmark_context runs/comparison.json` in a checkout with an existing `runs/` folder. On 48 held-out synthesized exercises, the mean lane-aware note F1 within 50 ms rose from 89.94% to 95.37%. The tests use known timing and capo, with no external separator or multimodal review.
 
+Try `--refine --decoder timbre` for weak fundamentals or independent stems with synchronous attacks. On a separate test of 40 generated exercises, mean note F1 rose from 90.39% with `context` to 93.00% with `timbre`. Strong gains on saturated sounds outweighed smaller losses on many other examples. See the [breakdown](timbre.md) and run `python -m examples.benchmark_context runs/timbre.json --timbre` to reproduce it.
+
+The [note-level review experiment](probes.md) asks one evidence question per disputed pitch. It compares direct answers, frozen-model readouts trained on synthetic exercises, and purely acoustic controls. Evaluate the resulting takes after sealing them all.
+
 [Refinement](refinement.md) · [Context decoder](context.md) · [Detailed review guide](review.md) · [Evaluation](evaluation.md) · [Code license](../LICENSE)
