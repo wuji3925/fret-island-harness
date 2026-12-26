@@ -45,6 +45,12 @@ def run(job):
             generate(data, seed, meter, div, capo)
             settings["beats"] = load(data / "beats.json")
             ref = load(data / "reference.json")
+        elif kind == "stage":
+            from examples.stage import exercise
+
+            ref = exercise(data, seed, bpm, meter, div, capo)
+            settings["beats"] = load(data / "beats.json")
+            settings["mix"] = data / "mix.wav"
         else:
             settings["bpm"] = bpm
             if kind == "room":
@@ -63,7 +69,7 @@ def run(job):
         sides = [("regular", (data / "lead.wav", data / "rhythm.wav"))]
         if kind == "saturation":
             sides.append(("clean", (data / "lead_dry.wav", data / "rhythm_dry.wav")))
-        if kind in ("strings", "amplified", "saturation"):
+        if kind in ("strings", "amplified", "saturation", "stage"):
             # Collapse both views and the guitar bus to identical mono observations.
             import soundfile as sf
 

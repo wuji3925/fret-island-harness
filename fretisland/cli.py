@@ -64,7 +64,7 @@ def parser():
         )
         entry.add_argument(
             "--decoder",
-            choices=["timbre", "context", "strings", "adaptive", "phrases", "local"],
+            choices=["intervals", "timbre", "context", "strings", "adaptive", "phrases", "local"],
             help="Select the refinement mode (default: strings, with local fallback)",
         )
     group = analysis.add_mutually_exclusive_group()

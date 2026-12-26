@@ -186,9 +186,11 @@ def calibrate(
         raise ValueError("Invalid capo or meter")
     if not rhythm:
         raise ValueError("Refinement requires two guitar views. Use --rhythm or studio.")
-    if decoder not in ("timbre", "context", "strings", "adaptive", "phrases", "local"):
-        raise ValueError("Choose the timbre, context, strings, adaptive, phrases or local decoder")
-    adaptive = decoder in ("adaptive", "strings", "context", "timbre")
+    decoders = ("intervals", "timbre", "context", "strings", "adaptive", "phrases", "local")
+    if decoder not in decoders:
+        raise ValueError("Choose a decoder from " + ", ".join(decoders))
+    adaptive = decoder in ("adaptive", "strings", "context", "timbre", "intervals")
+    protect = decoder in ("timbre", "intervals")
     pair = [read(lead), read(rhythm)]
     size = max(map(len, pair))
     pair = [_same_size(y, size) for y in pair]
@@ -203,7 +205,7 @@ def calibrate(
 
         detector = Notes(onsets, device)
     pair, voices, total, spatial, fallback, selection = choose_views(
-        pair, g, cents, detector, model, explore=adaptive, protect=decoder == "timbre"
+        pair, g, cents, detector, model, explore=adaptive, protect=protect
     )
     if beats is None and bpm is None:
         bpm = tempo(total.peaks() / 1000)
@@ -229,9 +231,10 @@ def calibrate(
             cents,
             read(mix) if mix else None,
             parts=pair if adaptive else None,
-            contact=decoder in ("strings", "context", "timbre"),
-            contextual=decoder in ("context", "timbre"),
-            timbre=decoder == "timbre",
+            contact=protect or decoder in ("strings", "context"),
+            contextual=protect or decoder == "context",
+            timbre=protect,
+            intervals=decoder == "intervals",
             known_separation=selection["independence"]["confidence"]
             if selection.get("preserve")
             else 0.0,

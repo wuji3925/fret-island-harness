@@ -119,11 +119,14 @@ def decode(
     contact=False,
     contextual=False,
     timbre=False,
+    intervals=False,
     known_separation=0.0,
 ):
     """Return None rather than forcing a beat model on free or independent parts."""
     if (timbre and not contextual) or (contextual and not contact):
         raise ValueError("Timbre requires context, and context requires string evidence")
+    if intervals and not timbre:
+        raise ValueError("Interval decoding requires timbre-aware stem protection")
     groove, cells, data = subdivision_report(audio, beats, duration)
     if groove is None:
         return None
@@ -200,10 +203,17 @@ def decode(
         amount = 0.95 * (1 - 0.50 * separation)
         if timbre:
             amount = 0.95 * (1 - 0.68 * separation)
-        timbre_weight = 1.0 if timbre else 0.0
-        lead_cond, strum_prob, strikes = infer(
-            audio, cells, data, cents, spectra, blend=timbre_weight
-        )
+        if intervals:
+            from .intervals import INTERVAL_WEIGHT
+            from .intervals import infer as related
+
+            timbre_weight = (1 - INTERVAL_WEIGHT) * 0.5
+            lead_cond, strum_prob, strikes = related(audio, cells, data, cents, spectra)
+        else:
+            timbre_weight = 1.0 if timbre else 0.0
+            lead_cond, strum_prob, strikes = infer(
+                audio, cells, data, cents, spectra, blend=timbre_weight
+            )
         conditional = clip(strum_prob / np.maximum(strikes[:, 1:2], 0.34))
         strokes = (1 - amount) * strokes + amount * strikes[:, 1]
         amount_shape = 0.66 * amount
@@ -357,4 +367,6 @@ def decode(
         report["context_weight"] = float(amount)
         if timbre:
             report["timbre_weight"] = float(timbre_weight)
+        if intervals:
+            report["interval_weight"] = INTERVAL_WEIGHT
     return passages[0], passages[1], report
