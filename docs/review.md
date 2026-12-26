@@ -16,7 +16,7 @@ fret pack runs/demo/take --bar 1
 [{"id":"e00001","pick":"A"}]
 ```
 
-`A` 是基线。其他字母仅在该事件的 `choices` 中存在时可选。`X` 提议忽略该次起音。没有把握则返回空数组。完整约束见 [JSON Schema](../fretisland/patch.schema.json) 和 [运行时校验](../fretisland/session.py)。将完整 JSON 对象保存为 `answer.json`。
+`A` 是基线。精修模式下 `A=[]` 表示未采纳的弱起音，可用非空候选补入。其他字母仅在该事件的 `choices` 中存在时可选。`X` 提议忽略该次起音。没有把握则返回空数组。完整约束见 [JSON Schema](../fretisland/patch.schema.json) 和 [运行时校验](../fretisland/session.py)。将完整 JSON 对象保存为 `answer.json`。离线页可直接试听候选并导出相同格式。多模型投票和盲测见[逐音精修](refinement.md)。
 
 ```sh
 fret check runs/demo/take answer.json

@@ -24,4 +24,22 @@ For a full mix, install `python -m pip install ".[studio]"`, prepare the five [l
 
 Run `fret check runs/demo/take answer.json --preview runs/preview` to audition the proposal separately. Add `--reference runs/demo/fixture/reference.json` to compare scores against labels. Use `fret apply runs/demo/take answer.json` to accept the proposal. Suppression requires `--allow-removal`. Use `fret undo runs/demo/take` to revert the last accepted proposal. The CLI exports event JSON, MIDI, a FretIsland score bridge and the local player. The schema checks structural validity. Pitch accuracy needs independent reference labels and listening tests.
 
-[Detailed review guide](review.md) · [Evaluation](evaluation.md) · [Code license](../LICENSE)
+## Two-player refinement
+
+Add `--refine` to `studio` or to `analyze` with two aligned stems. The default `strings` decoder measures cross-talk, searches for weak attacks, compares recurring phrases, and scores playable strokes against a joint synthetic spectrum. Empty A choices are possible additions. The browser can preview individual choices and download a bar proposal. Use `--decoder local`, `phrases` or `adaptive` to reproduce earlier algorithms. Irregular passages can fall back to local analysis.
+
+```sh
+fret analyze lead.wav runs/take --rhythm rhythm.wav --bpm 110 --refine
+fret pack runs/take --uncertain
+python examples/local_panel.py runs/take models/q3 runs/votes/q3 --family q3 --single
+fret combine runs/take runs/reviewed runs/votes/q3/balanced
+fret seal runs blind-lock.json
+fret audit runs/reviewed labels.json audit-output --against runs/take --ceiling
+fret verify runs blind-lock.json
+```
+
+The optional panel needs a local model checkpoint and its processor, PyTorch, torchvision, Transformers 4.57.1, Accelerate, bitsandbytes on CUDA, and librosa for Omni. Use `--device cpu` for FP32 on CPU. `--single` adds the original prompt as a control. The balanced trial permutes the options and requires agreement under both orders. Give `combine` one proposal directory per reviewer for a strict majority. It writes a fresh take and leaves the input untouched. Keep the labels and manifest outside the sealed folder. A hash list can detect file changes but cannot restrict access to an answer key.
+
+From a source checkout, run `python -m examples.benchmark runs/synthetic --expanded` to reproduce the exercise-only comparison. Each algorithm receives the same timing and capo. Real recordings can be substantially harder. External model weights and private music are excluded from this repository.
+
+[Refinement](refinement.md) · [Detailed review guide](review.md) · [Evaluation](evaluation.md) · [Code license](../LICENSE)

@@ -2,7 +2,7 @@
 
 **把录音变成可跟练的吉他谱，让不同多模态模型逐小节参与复核。** 本地算法负责测量起音、估计音高、生成可弹的弦品组合。模型接收短音频、频谱图和候选表，选出更可信的组合，或留给人复听。
 
-[English quick start](docs/english.md) · [模型接入](docs/review.md) · [本地分轨和算法](docs/models.md) · [评测方法](docs/evaluation.md) · [MIT](LICENSE)
+[English quick start](docs/english.md) · [逐音精修与盲测](docs/refinement.md) · [模型接入](docs/review.md) · [本地分轨和算法](docs/models.md) · [评测方法](docs/evaluation.md) · [MIT](LICENSE)
 
 ![合成校准信号第一小节的频谱，上方是主音，下方是节奏。橙色线标记复听点。](docs/calibration.png)
 
@@ -30,6 +30,7 @@ fret pack runs/demo/take --uncertain
 | 含和弦的吉他 | `fret analyze guitar.flac runs/chords --capo 2` |
 | 已对齐的两条分轨 | `fret analyze lead.wav runs/duo --rhythm rhythm.wav --beats beats.json` |
 | 完整混音 | [准备五个权重](docs/models.md) 后运行 `fret studio mix.flac runs/band --models models` |
+| 双吉他精修 | `fret studio mix.flac runs/refined --models models --refine --device cuda` |
 
 `analyze` 直接将结果写进指定目录。`studio` 在该目录下生成 `stems/` 和 `take/`，后续复核针对 `take/`。使用空输出目录以保留已有记录。基础分析更适合清晰吉他录音，直接分析乐队混音时，人声和鼓容易造成误检。
 
@@ -40,12 +41,26 @@ fret pack runs/demo/take --uncertain
 | `island.json` | 弦岛前端 Score 格式，保存独立轨道的毫秒偏移 |
 | `take.mid` | 按声部和琴弦分配的 MIDI，包含速度变化 |
 | `session.json`、`history.json` | 原始测量和采纳记录，支持重放与撤销 |
+| `calibration.json`、`resynthesis.wav` | 精修模式下的证据与合成回听，左声道主音、右声道节奏 |
+
+## 精修两把吉他
+
+`--refine` 会判断两轨串音程度，找漏掉的起音，比较相似乐句，最后合成试听并联合选择两轨候选。默认的 `strings` 模式把按弦形状和实际拨到的弦分开判断，能在同一和弦内提出不同范围的轻扫。若没有 GPU 和分轨权重，可直接用上面生成的练习验证流程。
+
+```sh
+fret analyze runs/demo/fixture/lead.wav runs/paired --rhythm runs/demo/fixture/rhythm.wav --refine --bpm 120
+fret pack runs/paired --uncertain
+fret audit runs/paired runs/demo/fixture/reference.json runs/report --against runs/demo/take --ceiling
+```
+
+用离线页的「逐音复核」试听候选和导出小节建议。`A` 为空的点可选择已有候选补音。用 `fret combine` 生成单个模型的谱或多数意见版，用 `fret seal` 和 `fret verify` 核对盲测交卷前后的文件。详见[完整命令、模型配置和实验边界](docs/refinement.md)。
 
 ## 让其他模型复核
 
 - **能调用工具的模型**　安装 `python -m pip install ".[mcp]"`，在客户端注册 [stdio 配置](examples/mcp.json)。调用 `overview`、`inspect_bar`、`propose` 即可。默认提供 JSON 和图像，可选音频。
 - **有 HTTP 接口的模型**　`fret review` 支持 Chat Completions、Messages 和 generateContent 三种请求格式。图像、音频或文本可选，默认只连接本地服务。
 - **只有对话界面的模型**　把 `pack` 生成的提示词、频谱图和可选 WAV 交给模型，把 JSON 回复保存到本地。无需 SDK。
+- **有本地权重的模型**　[本地复核脚本](examples/local_panel.py) 支持 SmolVLM、Qwen3-VL 和 Qwen2.5-Omni Thinker。交换候选顺序后再次提问，检查回答是否一致。
 
 [接入教程](docs/review.md) 包含命令、JSON 约束和可直接交给智能体的说明。模型建议只会暂存。先用 `fret check runs/demo/take answer.json --preview runs/preview` 生成独立试听页，再用 `fret apply` 采纳，使用 `fret undo` 撤回。复核机制会检查录音绑定、小节、事件、候选和实际弦品，无法保证听辨一定正确。
 
