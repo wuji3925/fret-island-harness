@@ -1,6 +1,7 @@
 """Synthesize plucked-string hypotheses, listen in spectral space and revise locally."""
 
 from functools import lru_cache
+from itertools import groupby, product
 
 import numpy as np
 from scipy.fft import rfft
@@ -100,6 +101,10 @@ def listen(events, y, cents, rounds=4):
         np.stack([_simulate(notes, cents, target) for notes in e["options"]])
         for e, target in zip(events, targets, strict=True)
     ]
+    return _solve(events, targets, options, rounds, 0.31)
+
+
+def _solve(events, targets, options, rounds, weight):
     n = len(events)
     idx = np.array([e["choice"] for e in events], dtype=int)
     prior = [np.max(e["scores"]) - np.asarray(e["scores"]) for e in events]
@@ -108,7 +113,6 @@ def listen(events, y, cents, rounds=4):
     if (intervals <= 0).any():
         raise ValueError("Expected a strictly increasing lane")
     tails = np.r_[0.0, 0.39 * np.exp(-intervals / 164)]
-    weight = 0.31
 
     def loss():
         residual = targets - bodies
@@ -142,4 +146,57 @@ def listen(events, y, cents, rounds=4):
     for i, event in enumerate(events):
         event["choice"] = int(idx[i])
         event["errors"] = costs(i).tolist()
+    return trace
+
+
+def listen_scene(events, audio, cents, rounds=5):
+    """Jointly compare both players at the same location in a shared scene.
+
+    Each pair of proposals becomes one state. Render to the same spectrum and
+    evaluate against the same observed pick; one player cannot consume all
+    the evidence independently of the other player.
+    """
+    if not events:
+        return {"loss": [0.0], "changes": []}
+    if audio.ndim == 1:
+        audio = audio[:, None]
+    grouped = [list(g) for _, g in groupby(events, key=lambda e: e["info"]["cell"])]
+    observations = []
+    blocks = []
+    possibilities = []
+    spectra = []
+    for group in grouped:
+        at = min(e["ms"] for e in group)
+        level = max(e["info"]["pulse"] for e in group)
+        raw = np.array([_observed(y, at, cents, level) for y in audio.T]).mean(0)
+        observations.append(raw)
+        states = list(product(*(range(len(e["options"])) for e in group)))
+        possibilities.append(states)
+        contributions = [
+            np.stack([_simulate(notes, cents, raw) for notes in e["options"]]) for e in group
+        ]
+        bank = []
+        prior = []
+        for state in states:
+            profiles = [p[k] for p, k in zip(contributions, state, strict=True)]
+            total = sum(profiles)
+            mass = np.linalg.norm(total)
+            if mass > 1e-6:
+                direction = total / mass
+                total = direction * np.clip(direction @ raw, 0.68, 1.0)
+            bank.append(total)
+            prior.append(sum(e["scores"][k] for e, k in zip(group, state, strict=True)))
+        spectra.append(np.stack(bank))
+        current = tuple(e["choice"] for e in group)
+        blocks.append(dict(ms=at, choice=states.index(current), scores=prior))
+    trace = _solve(blocks, np.stack(observations), spectra, rounds, 0.25)
+    for group, block, states in zip(grouped, blocks, possibilities, strict=True):
+        chosen = states[block["choice"]]
+        for lane, e in enumerate(group):
+            e["choice"] = chosen[lane]
+            # Report the residual conditional on the other player's winner.
+            e["errors"] = [
+                block["errors"][states.index((*chosen[:lane], i, *chosen[lane + 1 :]))]
+                for i in range(len(e["options"]))
+            ]
     return trace

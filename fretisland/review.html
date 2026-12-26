@@ -33,11 +33,20 @@ canvas{width:100%;height:74px;cursor:crosshair;display:block;margin:16px 0 8px}
 #cursor{width:2px;background:#df7650;position:absolute;top:0;bottom:0;pointer-events:none;opacity:.8}
 #detail{background:#e3eee5;border-radius:12px;padding:14px 18px;margin-top:14px}
 #detail:empty{display:none}footer{margin-top:18px;color:#56726a;font-size:13px}
+#judge{background:#fffef9;border:1px solid #d8e1d9;border-radius:16px;margin-top:16px;padding:18px}
+#judge h2{font-size:18px;margin:0}#judge select{max-width:100%;margin:10px 0}
+#judge .row{justify-content:flex-start}#judge .actions{margin-top:14px}
+#judge button{font-size:14px;border-radius:10px;padding:8px 12px}
+#judge button.active{border-color:#127463;background:#d6f0e4;font-weight:bold}
+#judge p{margin:7px 0;color:#4b6b60;font-size:13px}#judge code{font-size:13px}
+#judge #download{background:#103d37;color:#fff;border-color:#103d37}
+#judge #download:disabled{background:#e9f0ec;color:#617569;border-color:#d8e1d9}
+#judge #choices button small{display:block;letter-spacing:0}
 @media(max-width:620px){main{padding:14px}#player{padding:15px}button,select{padding:7px 12px}#time{width:100%;margin:4px 0}#rack{padding:12px}nav{gap:6px}}
 @media print{#player,nav button,footer{display:none}#rack{border:none}}
 </style>
 <main>
-<header><span>弦岛　<span class="small">FRET ISLAND</span></span><small>LOCAL REVIEW　/　01</small></header>
+<header><span>弦岛　<span class="small">FRET ISLAND</span></span><small>LOCAL REVIEW</small></header>
 <div class="row"><h1>逐小节听辨</h1><small id="info"></small></div>
 <section id="player">
 <div class="row"><button id="play">▶ 播放</button>
@@ -49,15 +58,31 @@ canvas{width:100%;height:74px;cursor:crosshair;display:block;margin:16px 0 8px}
 <nav><div class="row"><button id="prev" aria-label="上一小节">←</button><strong id="bar"></strong><button id="next" aria-label="下一小节">→</button></div><button id="flag">下一个疑点</button></nav>
 <section id="rack"><div id="score"></div></section>
 <div id="detail" aria-live="polite"></div>
+<section id="judge" hidden>
+<div class="row"><h2>逐音复核</h2><span class="small" id="pending"></span></div>
+<select id="event" aria-label="选择本小节的复核点"></select>
+<p id="evidence"></p>
+<div class="row" id="choices"></div>
+<p>选择候选时将试听这个音或和弦，空候选表示不拨弦。下方建议只在当前页暂存，谱面和整曲播放仍展示已导出的版本。</p>
+<div class="row actions">
+<button id="record">记下这个选择</button>
+<button id="discard">撤回此处建议</button>
+<button id="download">导出本小节建议</button>
+<span id="status" aria-live="polite" class="small"></span>
+</div>
+</section>
 <footer>每行从上到下为 1–6 弦。点数字定位，橙色表示需复听。空格播放或暂停，方向键切换小节。听谱使用合成音，降速跟随浏览器的音高保持功能。</footer>
 <audio id="source" preload="auto" src="data:audio/wav;base64,__WAV__"></audio>
 </main>
 <script>
-const {score:s,wave,bars}=__SESSION__;
+const {score:s,wave,bars,bindings={}}=__SESSION__;
 const $=id=>document.getElementById(id),audio=$('source'),seek=$('seek'),play=$('play');
-const live=s.events.filter(e=>e.midi.length),flags=live.filter(e=>e.uncertain&&!e.reviewed);
+const live=s.events.filter(e=>e.midi.length),flags=s.events.filter(e=>e.uncertain&&!e.reviewed);
 const grouped=bars.map(()=>[]);
 for(const e of live)grouped[e.bar-1].push(e);
+const editable=bars.map(()=>[]),drafts=new Map();
+for(const e of s.events)if(e.uncertain)editable[e.bar-1].push(e);
+let selection=null,pick=null;
 let current=-1,loop=false,ctx,voices=[],scheduled=0;
 $('info').textContent=s.bpm+' BPM　 /　'+s.meter+'/4　 /　CAPO '+s.capo+'　 /　'+flags.length+' 处待复听';
 seek.max=s.ms;
@@ -82,12 +107,61 @@ function render(i){
   beats.forEach((v,k)=>{const r=element(staff,'div','beat');r.style.left=x(v);if(k<beats.length-1)element(r,'span','',String(k+1))});
   for(const e of grouped[i].filter(e=>e.lane===lane)){
    const hit=element(staff,'button','hit'+(e.uncertain&&!e.reviewed?' warn':''));hit.id=e.id;hit.title=time(e.ms)+' · '+e.midi.join(' / ');hit.setAttribute('aria-label',hit.title+' · '+e.tab.map(([s,f])=>s+'弦'+f+'品').join(' '));
-   hit.style.left=x(e.ms);hit.onclick=()=>{jump(e.ms);describe(e)};
+   hit.style.left=x(e.ms);hit.onclick=()=>{jump(e.ms);describe(e);if(e.uncertain)choose(e)};
    for(const [string,fret] of e.tab){const mark=element(hit,'b','',String(fret));mark.style.top=(string-1)*26+'px'}
   }
  }
  element(score,'div','').id='cursor';
+ panel();
 }
+function panel(){
+ const rows=editable[current];$('judge').hidden=!rows.length;selection=null;
+ $('event').replaceChildren();
+ for(const e of rows){
+  const name=(e.lane==='lead'?'主音':'节奏')+' · '+time(e.ms)+' · '+e.id+(e.midi.length?'':' · 待补音');
+  const item=element($('event'),'option','',name);item.value=e.id
+ }
+ if(rows.length)choose(rows[0])
+}
+function decisions(){return editable[current].filter(e=>drafts.has(e.id)).map(e=>({id:e.id,pick:drafts.get(e.id)}))}
+function updateDraft(){
+ const count=decisions().length;
+ $('status').textContent=bindings[current+1]?'本小节已记 '+count+' 处，全部 '+drafts.size+' 处':'预览页面，请在原谱提交建议';
+ $('discard').disabled=!selection||!drafts.has(selection.id);
+ $('record').disabled=!bindings[current+1];
+ $('download').disabled=!count||!bindings[current+1];
+}
+function choose(e){
+ selection=e;pick=drafts.get(e.id)??e.pick;$('event').value=e.id;
+ const info=e.calibration;
+ $('pending').textContent='本小节 '+editable[current].length+' 处，其中 '+editable[current].filter(k=>!k.midi.length).length+' 处留空';
+ $('evidence').textContent=info ? '起音强度 '+info.pulse.toFixed(2)+'　·　相似拍 '+info.peer_beats.length+' 个　·　两轨相似度 '+info.shared.toFixed(2)+'。合成频谱误差越小，局部吻合度越高。':'每个选项对应一组实际发声音高。';
+ $('choices').replaceChildren();
+ for(const [letter,notes] of Object.entries(e.choices)){
+  const text=letter+'　'+(notes.length?'MIDI '+notes.join(' / '):'不拨弦');
+  const btn=element($('choices'),'button','',text);
+  const caption=[letter===e.pick?'当前谱':'',drafts.get(e.id)===letter?'建议':'',info?'误差 '+info.loss[letter].toFixed(2):''].filter(Boolean);
+  if(caption.length)element(btn,'small','',caption.join(' · '));
+  btn.classList.toggle('active',letter===pick);btn.setAttribute('aria-pressed',letter===pick);
+  btn.onclick=async()=>{
+   audio.pause();clear();pick=letter;
+   for(const n of $('choices').children){n.classList.toggle('active',n===btn);n.setAttribute('aria-pressed',n===btn)}
+   if(!notes.length)return;
+   ctx??=new AudioContext();await ctx.resume();sound({...e,midi:notes,duration:360},e.ms)
+  }
+ }
+ updateDraft()
+}
+$('event').onchange=()=>{const e=editable[current].find(r=>r.id===$('event').value);audio.pause();jump(e.ms);choose(e);describe(e)};
+$('record').onclick=()=>{drafts.set(selection.id,pick);choose(selection)};
+$('discard').onclick=()=>{drafts.delete(selection.id);choose(selection)};
+$('download').onclick=()=>{
+ const bar=current+1,patch={bar,binding:bindings[bar],edits:decisions()};
+ if(!patch.binding||!patch.edits.length)return;
+ const file=new Blob([JSON.stringify(patch,null,2)],{type:'application/json'}),url=URL.createObjectURL(file);
+ const link=document.createElement('a');link.download='review-'+bar+'.json';link.href=url;link.click();
+ setTimeout(()=>URL.revokeObjectURL(url),1000)
+};
 function describe(e){$('detail').textContent=e.id+'　'+time(e.ms)+'　·　'+e.tab.map(([a,b])=>a+' 弦 '+b+' 品').join('，')+'　·　'+e.duration+' ms　·　MIDI '+e.midi.join(' / ')+(e.reviewed?'　已复核 '+e.pick:e.uncertain?'　待复听':'')}
 function clear(){for(const n of voices)n.stop();voices=[];scheduled=0}
 function sound(e,now){
@@ -132,7 +206,7 @@ $('loop').onclick=()=>{loop=!loop;$('loop').classList.toggle('active',loop);$('l
 $('prev').onclick=()=>{render(Math.max(0,current-1));jump(bars[current][0])};
 $('next').onclick=()=>{render(Math.min(current+1,bars.length-1));jump(bars[current][0])};
 $('flag').disabled=!flags.length;
-$('flag').onclick=()=>{const e=flags.find(e=>e.ms>audio.currentTime*1000+1)||flags[0];render(e.bar-1);jump(e.ms);describe(e)};
+$('flag').onclick=()=>{const e=flags.find(e=>e.ms>audio.currentTime*1000+1)||flags[0];render(e.bar-1);jump(e.ms);describe(e);choose(e)};
 seek.oninput=()=>{loop=false;$('loop').classList.remove('active');$('loop').setAttribute('aria-pressed',false);jump(Number(seek.value))};
 $('wave').onclick=e=>{seek.value=e.offsetX/$('wave').clientWidth*s.ms;seek.oninput()};
 document.onkeydown=e=>{if(['INPUT','SELECT','BUTTON'].includes(e.target.tagName)&&!(e.target.tagName==='BUTTON'&&e.code.startsWith('Arrow')))return;const id={Space:'play',ArrowRight:'next',ArrowLeft:'prev'}[e.code];if(id){e.preventDefault();$(id).click()}};

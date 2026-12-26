@@ -62,6 +62,11 @@ def parser():
             action="store_true",
             help="Joint two-player analysis, phrase matching and render feedback",
         )
+        entry.add_argument(
+            "--decoder",
+            choices=["phrases", "local"],
+            help="Select the refinement mode (default: phrases, with local fallback)",
+        )
     group = analysis.add_mutually_exclusive_group()
     group.add_argument("--bpm", type=float)
     group.add_argument("--beats", type=Path, help="JSON beat boundaries in integer ms")
@@ -105,6 +110,15 @@ def parser():
     metric = command("eval", "Compare to labeled attacks")
     metric.add_argument("reference", type=Path)
     metric.add_argument("--tolerance", type=int, default=50)
+    audit = command("audit", "Compare takes on one clock and find unreachable notes")
+    audit.add_argument("reference", type=Path)
+    audit.add_argument("output", type=Path)
+    audit.add_argument("--against", type=Path, help="Optional previous take on the same timeline")
+    audit.add_argument(
+        "--cuts", type=Path, help="JSON millisecond bar boundaries from 0 to duration"
+    )
+    audit.add_argument("--ceiling", action="store_true", help="Optimize hypothetical choice F1")
+    audit.add_argument("--tolerance", type=int, default=50)
     return main
 
 
@@ -129,6 +143,8 @@ def describe(folder, score):
 def run(args):
     folder = args.folder
     cmd = args.command
+    if cmd in ("studio", "analyze") and args.decoder and not args.refine:
+        raise ValueError("--decoder requires --refine")
     if cmd == "studio":
         from .studio import transcribe
 
@@ -141,6 +157,7 @@ def run(args):
             args.bpm,
             args.device,
             refine=args.refine,
+            decoder=args.decoder or "phrases",
         )
         describe(folder / "take", score)
         return
@@ -182,6 +199,7 @@ def run(args):
                 model=args.model,
                 onsets=args.onsets,
                 device=args.device,
+                decoder=args.decoder or "phrases",
             )
             describe(folder, score)
             return
@@ -199,6 +217,20 @@ def run(args):
             device=args.device,
         )
         describe(folder, score)
+        return
+    if cmd == "audit":
+        from .audit import run_audit
+
+        report = run_audit(
+            folder,
+            args.reference,
+            args.output,
+            args.against,
+            args.cuts,
+            args.tolerance,
+            args.ceiling,
+        )
+        print(canonical(report))
         return
     session, history, score = state(folder)
     if cmd == "eval":

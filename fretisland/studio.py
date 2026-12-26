@@ -75,7 +75,18 @@ def align(beats, downbeats, duration, meter):
     return [round(t) for t in grid]
 
 
-def transcribe(source, folder, models, capo=0, meter=4, bpm=None, device="cpu", *, refine=False):
+def transcribe(
+    source,
+    folder,
+    models,
+    capo=0,
+    meter=4,
+    bpm=None,
+    device="cpu",
+    *,
+    refine=False,
+    decoder="phrases",
+):
     if folder.exists() and any(folder.iterdir()):
         raise ValueError("Choose an empty output folder")
     if not 0 <= capo <= 12 or not 2 <= meter <= 6 or (bpm is not None and not 30 <= bpm <= 300):
@@ -107,6 +118,8 @@ def transcribe(source, folder, models, capo=0, meter=4, bpm=None, device="cpu", 
             bpm=bpm,
             beats=beats,
             automatic=bpm is None,
+            decoder=decoder,
+            mix=source,
             model=weights["tab"],
             onsets=weights["notes"],
             device=device,

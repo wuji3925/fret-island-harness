@@ -10,7 +10,7 @@ import soundfile as sf
 
 from .audio import SR
 from .fretboard import chord
-from .session import canonical, digest, save
+from .session import bindings, canonical, digest, load, save
 
 
 def midi_file(score):
@@ -151,6 +151,10 @@ def island(score, wave):
 
 def export(folder, score, audio_folder=None):
     save(folder / "score.json", score)
+    if score["detector"].startswith("joint+"):
+        from .resynthesis import render
+
+        sf.write(folder / "resynthesis.wav", render(score), SR, subtype="PCM_16")
     midi_file(score).save(str(folder / "take.mid"))
     mix = np.mean(
         [
@@ -164,7 +168,10 @@ def export(folder, score, audio_folder=None):
     audio = io.BytesIO()
     sf.write(audio, mix, SR, format="WAV", subtype="PCM_16")
     html = files("fretisland").joinpath("review.html").read_text(encoding="utf8")
-    data = dict(score=score, wave=wave, bars=list(bars(score)))
+    tokens = {}
+    if audio_folder is None and (folder / "session.json").is_file():
+        tokens = bindings(load(folder / "session.json"), score)
+    data = dict(score=score, wave=wave, bars=list(bars(score)), bindings=tokens)
     html = html.replace("__SESSION__", canonical(data).replace("<", "\\u003c"))
     html = html.replace("__WAV__", base64.b64encode(audio.getvalue()).decode("ascii"))
     (folder / "review.html").write_text(html, encoding="utf8")

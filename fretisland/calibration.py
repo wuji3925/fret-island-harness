@@ -10,7 +10,7 @@ from .audio import SR, read, tempo, tuning
 from .joint import build_events
 from .observation import observe, orient, pitch_focus
 from .recurrence import neighbours, pulse_grid
-from .resynthesis import listen, render
+from .resynthesis import listen, listen_scene, render
 from .session import clock, materialize, save
 from .spatial import pan_views, stereo
 
@@ -165,6 +165,8 @@ def calibrate(
     model=None,
     onsets=None,
     device="cpu",
+    decoder="phrases",
+    mix=None,
 ):
     """A new take. Callers never pass an earlier transcription or a score."""
     dest = Path(dest)
@@ -174,6 +176,8 @@ def calibrate(
         raise ValueError("Invalid capo or meter")
     if not rhythm:
         raise ValueError("Refinement requires two guitar views. Use --rhythm or studio.")
+    if decoder not in ("phrases", "local"):
+        raise ValueError("Choose the phrases or local decoder")
     pair = [read(lead), read(rhythm)]
     size = max(map(len, pair))
     pair = [_same_size(y, size) for y in pair]
@@ -197,19 +201,45 @@ def calibrate(
     beats = pulse_grid(original, total.pulse, duration) if automatic else original
     beats = clock(duration, 120, meter, beats)
     bpm = round(60000 / float(np.median(np.diff(beats))), 2)
-    bare = [[] for _ in beats[:-1]]
-    first = build_events(voices, total, beats, bare, duration, capo, spatial, fallback)
     profiles = total.pitch * total.level[:, None]
     links = neighbours(beats, profiles, meter)
-    events = build_events(voices, total, beats, links, duration, capo, spatial, fallback)
+    structured = None
+    if decoder == "phrases":
+        from .phrases import decode
+
+        structured = decode(
+            g if g is not None else np.stack(pair, axis=1),
+            voices,
+            total,
+            beats,
+            duration,
+            meter,
+            capo,
+            cents,
+            read(mix) if mix else None,
+        )
+    if structured is None:
+        bare = [[] for _ in beats[:-1]]
+        first = build_events(voices, total, beats, bare, duration, capo, spatial, fallback)
+        events = build_events(voices, total, beats, links, duration, capo, spatial, fallback)
+        selection["decoder"] = "local"
+    else:
+        first, events, description = structured
+        selection["decoder"] = "phrases"
+        selection["groove"] = description
     stages = {"joint": _stage(first), "recurring": _stage(events)}
     for e in events:
         e["before"] = e["choice"]
     lanes = ["lead", "rhythm"]
-    history = {
-        lane: listen([e for e in events if e["lane"] == lane], y, cents)
-        for lane, y in zip(lanes, pair, strict=True)
-    }
+    if structured is None:
+        history = {
+            lane: listen([e for e in events if e["lane"] == lane], y, cents)
+            for lane, y in zip(lanes, pair, strict=True)
+        }
+    else:
+        history = {
+            "joint": listen_scene(events, g if g is not None else np.stack(pair, axis=1), cents)
+        }
     stages["rendered"] = _stage(events)
     result = finalize(events, beats, meter, duration)
     dest.mkdir(parents=True, exist_ok=True)
@@ -228,7 +258,8 @@ def calibrate(
         bpm=bpm,
         cents=dict.fromkeys(lanes, cents),
         events=result,
-        detector="joint+recurrence+resynthesis"
+        detector="joint+recurrence+resynthesis+"
+        + selection["decoder"]
         + ("+kroma" if detector else "")
         + ("+guitab" if model else ""),
     )

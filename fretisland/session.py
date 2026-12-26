@@ -175,9 +175,20 @@ def binding(session, score, bar):
     if not rows:
         raise ValueError("No attacks in that bar")
     # Scope the revision to this bar so disjoint responses can be merged in any order.
-    return digest(
-        [digest(session), bar, [(e["id"], e["pick"], e.get("revision", 0)) for e in rows]]
-    )
+    return _bar_digest(digest(session), bar, rows)
+
+
+def _bar_digest(token, bar, rows):
+    return digest([token, bar, [(e["id"], e["pick"], e.get("revision", 0)) for e in rows]])
+
+
+def bindings(session, score):
+    """Generate the same revision tokens as binding(), hashing a long take only once."""
+    token = digest(session)
+    grouped = {}
+    for event in score["events"]:
+        grouped.setdefault(event["bar"], []).append(event)
+    return {str(bar): _bar_digest(token, bar, rows) for bar, rows in grouped.items()}
 
 
 def accept(session, history, patch):
