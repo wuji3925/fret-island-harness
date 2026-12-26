@@ -66,3 +66,27 @@ def test_duplicate_or_malformed_reviewer_rejected(tmp_path, setup):
     with pytest.raises(ValueError, match="Stale"):
         combine(root, dest, groups)
     assert not dest.exists() and state(root)[2] == score
+
+
+def test_optional_local_fit_filter_is_conservative(tmp_path, setup):
+    from fretisland.calibration import calibrate
+
+    root, _, groups = setup
+    with pytest.raises(ValueError, match="requires a refined"):
+        combine(root, tmp_path / "bad", groups, lower_loss=True)
+    refined = tmp_path / "refined"
+    score = calibrate(root / "lead.wav", root / "rhythm.wav", refined, bpm=120)
+    e = next(
+        e
+        for e in score["events"]
+        if e["uncertain"]
+        and "X" in e["choices"]
+        and e["calibration"]["loss"]["A"] <= e["calibration"]["loss"]["X"]
+    )
+    token = binding(state(refined)[0], score, e["bar"])
+    file = tmp_path / "proposal.json"
+    save(file, dict(bar=e["bar"], binding=token, edits=[dict(id=e["id"], pick="X")]))
+    assert combine(refined, tmp_path / "all", [file])["removed"] == 1
+    filtered = combine(refined, tmp_path / "filtered", [file], lower_loss=True)
+    assert filtered["removed"] == 0 and filtered["filtered"] == 1
+    assert state(tmp_path / "filtered")[2] == score

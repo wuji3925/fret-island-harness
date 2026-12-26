@@ -18,6 +18,7 @@ from fretisland.audio import SR
 from fretisland.manifest import fingerprint
 from fretisland.panel import confirm, decision, focus, question
 from fretisland.session import bindings, digest, load, save, state
+from fretisland.triage import rank_bars
 
 
 def load_reviewer(family, folder, device):
@@ -158,6 +159,11 @@ def validate_rows(card, rows, single):
 def review(args):
     session, _, score = state(args.take)
     tokens = bindings(session, score)
+    selected = None
+    if args.top is not None:
+        selected = {r["bar"] for r in rank_bars(score, args.top)}
+        if not selected:
+            raise ValueError("No unresolved bars to review")
     identity = checkpoint_id(args.checkpoint)
     include_audio = args.family == "omni"
     tracks = {}
@@ -176,6 +182,8 @@ def review(args):
     for packet in sorted((args.take / "packets").iterdir()):
         card = load(packet / "request.json")
         bar = card["bar"]
+        if selected is not None and bar not in selected:
+            continue
         if card["binding"] != tokens.get(str(bar)):
             continue
         if bar in valid_bars:
@@ -229,7 +237,7 @@ def review(args):
             round(time.monotonic() - start, 2),
             flush=True,
         )
-    if not valid_bars:
+    if not valid_bars or (selected is not None and selected != valid_bars):
         raise ValueError("Run fret pack first for the current version of the take")
     print(json.dumps(dict(family=args.family, bars=len(valid_bars), events=rows_done)), flush=True)
 
@@ -242,6 +250,7 @@ def main():
     parser.add_argument("--family", choices=["smol", "q3", "omni"], required=True)
     parser.add_argument("--device", choices=["cpu", "cuda"], default="cuda")
     parser.add_argument("--single", action="store_true", help="Also stage a single-pass control")
+    parser.add_argument("--top", type=int, help="Review only this many priority bars from the take")
     review(parser.parse_args())
 
 

@@ -77,6 +77,7 @@ def parser():
         cmd = command(name, desc)
         select = cmd.add_mutually_exclusive_group(required=True)
         select.add_argument("--bar", type=int, action="append")
+        select.add_argument("--top", type=int, help="Limit to the highest priority unresolved bars")
         select.add_argument(
             "--uncertain", action="store_true", help="All bars containing unresolved attacks"
         )
@@ -106,7 +107,14 @@ def parser():
                 "--preview", type=Path, help="Export the proposed score in a fresh folder"
             )
     command("undo", "Revert the last accepted proposal")
+    triage = command("triage", "Prioritize unresolved bars for listening, without a score key")
+    triage.add_argument("--top", type=int)
     group = command("combine", "Create a new take from one reviewer or a strict majority")
+    group.add_argument(
+        "--lower-loss",
+        action="store_true",
+        help="Keep edits only with lower local resynthesis error",
+    )
     group.add_argument("output", type=Path)
     group.add_argument(
         "reviews", type=Path, nargs="+", help="One patch directory or file per reviewer"
@@ -143,7 +151,13 @@ def describe(folder, score):
                 bpm=score["bpm"],
                 attacks=len(live),
                 notes=sum(len(e["midi"]) for e in live),
-                unresolved=sum(e["uncertain"] and not e.get("reviewed", False) for e in live),
+                unresolved=sum(
+                    e["uncertain"] and not e.get("reviewed", False) for e in score["events"]
+                ),
+                pending_add=sum(
+                    not e["midi"] and e["uncertain"] and not e.get("reviewed", False)
+                    for e in score["events"]
+                ),
             )
         )
     )
@@ -250,10 +264,15 @@ def run(args):
     if cmd == "combine":
         from .ensemble import combine
 
-        print(canonical(combine(folder, args.output, args.reviews)))
+        print(canonical(combine(folder, args.output, args.reviews, lower_loss=args.lower_loss)))
         print(args.output / "review.html")
         return
     session, history, score = state(folder)
+    if cmd == "triage":
+        from .triage import rank_bars
+
+        print(canonical(rank_bars(score, args.top)))
+        return
     if cmd == "eval":
         print(canonical(evaluate(score, load(args.reference), args.tolerance)))
         return
@@ -261,6 +280,10 @@ def run(args):
         numbers = args.bar or sorted(
             {e["bar"] for e in score["events"] if e["uncertain"] and not e.get("reviewed")}
         )
+        if args.top is not None:
+            from .triage import rank_bars
+
+            numbers = [row["bar"] for row in rank_bars(score, args.top)]
         if not numbers:
             print("No unresolved bars")
         for number in dict.fromkeys(numbers):

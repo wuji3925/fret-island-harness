@@ -40,6 +40,8 @@ fret verify runs blind-lock.json
 
 The optional panel needs a local model checkpoint and its processor, PyTorch, torchvision, Transformers 4.57.1, Accelerate, bitsandbytes on CUDA, and librosa for Omni. Use `--device cpu` for FP32 on CPU. `--single` adds the original prompt as a control. The balanced trial permutes the options and requires agreement under both orders. Give `combine` one proposal directory per reviewer for a strict majority. It writes a fresh take and leaves the input untouched. Keep the labels and manifest outside the sealed folder. A hash list can detect file changes but cannot restrict access to an answer key.
 
+Use `fret triage runs/take --top 12` to see priority bars and player links. The same budget works with `pack`, `review` and the local panel. Keep each budget in a fresh proposal directory. The optional `combine --lower-loss` filter requires lower conditional spectral error for each edit on an unmodified refined take. It cannot guarantee better transcription accuracy.
+
 From a source checkout, run `python -m examples.benchmark runs/synthetic --expanded` to reproduce the exercise-only comparison. Each algorithm receives the same timing and capo. Real recordings can be substantially harder. External model weights and private music are excluded from this repository.
 
 [Refinement](refinement.md) · [Detailed review guide](review.md) · [Evaluation](evaluation.md) · [Code license](../LICENSE)

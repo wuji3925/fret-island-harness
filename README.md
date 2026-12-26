@@ -53,7 +53,7 @@ fret pack runs/paired --uncertain
 fret audit runs/paired runs/demo/fixture/reference.json runs/report --against runs/demo/take --ceiling
 ```
 
-用离线页的「逐音复核」试听候选和导出小节建议。`A` 为空的点可选择已有候选补音。用 `fret combine` 生成单个模型的谱或多数意见版，用 `fret seal` 和 `fret verify` 核对盲测交卷前后的文件。详见[完整命令、模型配置和实验边界](docs/refinement.md)。
+用离线页的「逐音复核」试听候选和导出小节建议。`A` 为空的点可选择已有候选补音。用 `fret triage runs/paired --top 12` 排出优先复听的小节，用 `fret combine` 生成单个模型的谱或多数意见版，用 `fret seal` 和 `fret verify` 核对盲测交卷前后的文件。详见[完整命令、模型配置和实验边界](docs/refinement.md)。
 
 ## 让其他模型复核
 

@@ -34,7 +34,15 @@ def _ballots(reviews, score, tokens):
     return votes, covered
 
 
-def combine(take, destination, reviews):
+def improves_fit(event, winner):
+    """Test one change conditional on the original neighbours, not the final mix."""
+    loss = event.get("calibration", {}).get("loss")
+    if not loss or winner not in loss or event["pick"] not in loss:
+        raise ValueError("The lower-loss check requires a refined take")
+    return loss[winner] < loss[event["pick"]]
+
+
+def combine(take, destination, reviews, *, lower_loss=False):
     """Make a fresh, replayable take. Missing proposals count as abstentions."""
     take, destination = Path(take), Path(destination)
     if destination.exists():
@@ -43,6 +51,10 @@ def combine(take, destination, reviews):
     if not groups or len(set(p.resolve() for p in groups)) != len(groups):
         raise ValueError("Supply distinct reviewer paths")
     session, history, score = state(take)
+    if lower_loss and history:
+        raise ValueError("Evaluate local fit on the original refined take before further edits")
+    if lower_loss and not score["detector"].startswith("joint+"):
+        raise ValueError("The lower-loss check requires a refined take")
     tokens = bindings(session, score)
     votes, covered = _ballots(groups, score, tokens)
     needed = len(groups) // 2 + 1
@@ -58,6 +70,7 @@ def combine(take, destination, reviews):
         added=0,
         replaced=0,
         removed=0,
+        filtered=0,
     )
     edits = defaultdict(list)
     for e in score["events"]:
@@ -67,6 +80,14 @@ def combine(take, destination, reviews):
         counts = votes.get(e["id"], {})
         tally["contested"] += int(len(counts) > 1)
         winner = next((p for p, c in counts.items() if c >= needed), None)
+        if (
+            lower_loss
+            and winner is not None
+            and winner != e["pick"]
+            and not improves_fit(e, winner)
+        ):
+            tally["filtered"] += 1
+            winner = None
         if winner is None:
             tally["abstained"] += 1
             continue

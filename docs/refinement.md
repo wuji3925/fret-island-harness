@@ -60,6 +60,21 @@ fret combine runs/duo/take runs/majority runs/votes/smol/balanced runs/votes/q3/
 
 每个输入目录代表一位复核者，每小节最多一份 JSON。一个目录会单独导出这位复核者的版本。多个目录要求**严格多数**，缺席与不确定都计作弃权，票数不足则维持原选项。确认各目录确实来自独立复核者。程序会拒绝重复路径、跨小节提议和旧版本绑定，无法识别由人复制到另一目录的同一张票。输出为可单独播放、重放和撤回的副本，含投票统计 `votes.json`，允许出现模型建议的删音。原始底稿保持不变。
 
+## 只听最值得检查的小节
+
+```sh
+fret triage runs/duo/take --top 12
+fret pack runs/duo/take --top 12
+python examples/local_panel.py runs/duo/take models/q3 runs/priority-q3 --family q3 --top 12
+fret combine runs/duo/take runs/lower-loss runs/priority-q3/balanced --lower-loss
+```
+
+`triage` 读取未复核的候选，返回起止时间、建议先听的事件、与当前选择竞争的候选和播放器内的链接。排序综合候选代价差、可能改变的音符数及当前合成残差，限制密集小节中参与求和的事件数。优先级只安排复听次序，不能解读成错误概率。离线播放器中点击「优先复听」按这个顺序跳转。链接支持 `review.html#bar=3` 与 `review.html#event=e00001`。
+
+`pack` 和 `review` 支持用 `--top` 代替 `--uncertain`。本地模型脚本也可用相同的上限，建议每种预算使用单独的输出目录，避免混入早先保存的提议。不指定预算时，脚本仍处理全部有效的打包小节。
+
+`combine` 可选的 `--lower-loss` 只用于尚未修改的精修底稿。通过投票的改动还必须在原始邻音保持不变时降低该处频谱残差。多个改动同时应用后，整段误差与人工谱的匹配度都可能变化。使用单独的输出目录与普通投票版对照。
+
 ## 怎样做一次盲测
 
 把参考标注放在复核程序无法访问的目录。只给它当次的音频、图像与候选。固定所有模型和选择规则，完整保存未修改底稿、各模型建议与共识版。参考标注只供封存后的评分程序读取。以下示例假设 `runs/` 只有当前实验的数据。

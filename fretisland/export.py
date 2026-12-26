@@ -171,7 +171,10 @@ def export(folder, score, audio_folder=None):
     tokens = {}
     if audio_folder is None and (folder / "session.json").is_file():
         tokens = bindings(load(folder / "session.json"), score)
-    data = dict(score=score, wave=wave, bars=list(bars(score)), bindings=tokens)
+    from .triage import rank_bars
+
+    queue = [r["focus"]["id"] for r in rank_bars(score)]
+    data = dict(score=score, wave=wave, bars=list(bars(score)), bindings=tokens, queue=queue)
     html = html.replace("__SESSION__", canonical(data).replace("<", "\\u003c"))
     html = html.replace("__WAV__", base64.b64encode(audio.getvalue()).decode("ascii"))
     (folder / "review.html").write_text(html, encoding="utf8")
