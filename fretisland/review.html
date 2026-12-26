@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>弦岛 · FretIsland</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f6ef;color:#153631;font:15px/1.5 system-ui,"Microsoft YaHei",sans-serif}
+main{max-width:1120px;padding:24px 32px 80px;margin:auto}
+header,nav,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{border-bottom:1px solid #cfd9cd;padding-bottom:16px;font-weight:700;font-size:18px}
+small,.small{font:12px/1.6 ui-monospace,monospace;letter-spacing:.06em;color:#496962}
+h1{font-size:clamp(26px,4vw,42px);line-height:1.25;margin:26px 0 16px;letter-spacing:-.04em}
+#player{background:#103d37;color:white;padding:22px;border-radius:18px;margin:8px 0 26px}
+button,select{color:inherit;background:#fffffc;border:1px solid #c7d8d1;font:inherit;cursor:pointer;border-radius:24px;padding:8px 16px}
+button:hover,button:focus-visible{outline:2px solid #22ad8a}
+#player button,#player select{background:#22534c;border-color:#47736d;color:#fff}
+#player button.active,#player #play{background:#c4f1bc;color:#163934;border-color:#c4f1bc;font-weight:bold}
+#player .row{justify-content:flex-start;gap:9px}
+#time{font:16px ui-monospace,monospace;margin-left:auto;font-variant-numeric:tabular-nums}
+canvas{width:100%;height:74px;cursor:crosshair;display:block;margin:16px 0 8px}
+#seek{width:100%;accent-color:#cbefaf;margin:0}
+#rack{padding:20px;background:#fffffd;border:1px solid #d8e1d9;border-radius:16px;overflow-x:auto;margin:12px 0}
+#score{position:relative;min-width:560px}
+.staff{position:relative;height:174px;margin:14px 16px 14px 32px}
+.line{position:absolute;width:100%;height:1px;background:#bdcfc7}
+.line span{position:absolute;top:-11px;left:-26px;font:14px monospace}
+.beat{position:absolute;height:130px;top:20px;border-left:1px dashed #d3dcd5;font:12px monospace;color:#718c84}
+.beat span{position:absolute;top:142px}
+.hit{position:absolute;top:20px;height:130px;transform:translateX(-50%);border:none;padding:0;width:23px;border-radius:6px;background:transparent}
+.hit b{z-index:2;position:absolute;display:block;top:0;width:100%;line-height:23px;background:#e4f1ec;border-radius:5px;transform:translateY(-50%);font-family:monospace}
+.hit.warn b{background:#ffe8c4;color:#844710}.hit.on b{background:#17806a;color:white}
+#cursor{width:2px;background:#df7650;position:absolute;top:0;bottom:0;pointer-events:none;opacity:.8}
+#detail{background:#e3eee5;border-radius:12px;padding:14px 18px;margin-top:14px}
+#detail:empty{display:none}footer{margin-top:18px;color:#56726a;font-size:13px}
+@media(max-width:620px){main{padding:14px}#player{padding:15px}button,select{padding:7px 12px}#time{width:100%;margin:4px 0}#rack{padding:12px}nav{gap:6px}}
+@media print{#player,nav button,footer{display:none}#rack{border:none}}
+</style>
+<main>
+<header><span>弦岛　<span class="small">FRET ISLAND</span></span><small>LOCAL REVIEW　/　01</small></header>
+<div class="row"><h1>逐小节听辨</h1><small id="info"></small></div>
+<section id="player">
+<div class="row"><button id="play">▶ 播放</button>
+<select id="mode" aria-label="试听声源"><option value="mix">听录音</option><option value="tab">听谱</option><option value="both">录音 + 谱</option></select>
+<select id="speed" aria-label="速度"><option>1×</option><option>0.85×</option><option>0.75×</option><option>0.5×</option></select>
+<button id="loop" aria-pressed="false">循环本小节</button><span id="time"></span></div>
+<canvas id="wave"></canvas><input id="seek" type="range" min="0" value="0" aria-label="录音位置">
+</section>
+<nav><div class="row"><button id="prev" aria-label="上一小节">←</button><strong id="bar"></strong><button id="next" aria-label="下一小节">→</button></div><button id="flag">下一个疑点</button></nav>
+<section id="rack"><div id="score"></div></section>
+<div id="detail" aria-live="polite"></div>
+<footer>每行从上到下为 1–6 弦。点数字定位，橙色表示需复听。空格播放或暂停，方向键切换小节。听谱使用合成音，降速跟随浏览器的音高保持功能。</footer>
+<audio id="source" preload="auto" src="data:audio/wav;base64,__WAV__"></audio>
+</main>
+<script>
+const {score:s,wave,bars}=__SESSION__;
+const $=id=>document.getElementById(id),audio=$('source'),seek=$('seek'),play=$('play');
+const live=s.events.filter(e=>e.midi.length),flags=live.filter(e=>e.uncertain&&!e.reviewed);
+const grouped=bars.map(()=>[]);
+for(const e of live)grouped[e.bar-1].push(e);
+let current=-1,loop=false,ctx,voices=[],scheduled=0;
+$('info').textContent=s.bpm+' BPM　 /　'+s.meter+'/4　 /　CAPO '+s.capo+'　 /　'+flags.length+' 处待复听';
+seek.max=s.ms;
+function time(v){return Math.floor(v/60000)+':'+String(Math.floor(v/1000)%60).padStart(2,'0')+'.'+String(Math.floor(v%1000)).padStart(3,'0')}
+function draw(t){
+ const c=$('wave'),g=c.getContext('2d'),w=c.width=c.clientWidth*2,h=c.height=148;
+ for(let i=0;i<w;i+=5){const a=wave[Math.floor(i/w*wave.length)]*65+2;g.fillStyle=i/w<t/s.ms?'#cbefaf':'#5b9488';g.fillRect(i,h/2-a,3,2*a)}
+ g.fillStyle='#ffbe80';g.fillRect(t/s.ms*w,0,3,h);
+}
+function element(parent,tag,cls,text){const a=document.createElement(tag);a.className=cls;a.textContent=text||'';parent.append(a);return a}
+function render(i){
+ current=i;$('detail').textContent='';$('rack').scrollLeft=0;const beats=bars[i],a=beats[0],b=beats.at(-1),score=$('score');
+ $('bar').textContent='第 '+(i+1)+' / '+bars.length+' 小节';score.replaceChildren();
+ $('prev').disabled=i===0;$('next').disabled=i===bars.length-1;
+ const x=t=>(t-a)/(b-a)*100+'%';
+ const gaps=Object.keys(s.sources).flatMap(lane=>grouped[i].filter(e=>e.lane===lane).map((e,j,es)=>j?e.ms-es[j-1].ms:b-a));
+ score.style.minWidth=Math.max(560,Math.ceil(28*(b-a)/Math.min(b-a,...gaps)))+'px';
+ for(const lane of Object.keys(s.sources)){
+  element(score,'strong','',lane==='lead'?(s.sources.rhythm?'主音':'吉他'):'节奏');
+  const staff=element(score,'div','staff');
+  for(let k=0;k<6;k++){const row=element(staff,'div','line');row.style.top=20+26*k+'px';element(row,'span','',String(k+1))}
+  beats.forEach((v,k)=>{const r=element(staff,'div','beat');r.style.left=x(v);if(k<beats.length-1)element(r,'span','',String(k+1))});
+  for(const e of grouped[i].filter(e=>e.lane===lane)){
+   const hit=element(staff,'button','hit'+(e.uncertain&&!e.reviewed?' warn':''));hit.id=e.id;hit.title=time(e.ms)+' · '+e.midi.join(' / ');hit.setAttribute('aria-label',hit.title+' · '+e.tab.map(([s,f])=>s+'弦'+f+'品').join(' '));
+   hit.style.left=x(e.ms);hit.onclick=()=>{jump(e.ms);describe(e)};
+   for(const [string,fret] of e.tab){const mark=element(hit,'b','',String(fret));mark.style.top=(string-1)*26+'px'}
+  }
+ }
+ element(score,'div','').id='cursor';
+}
+function describe(e){$('detail').textContent=e.id+'　'+time(e.ms)+'　·　'+e.tab.map(([a,b])=>a+' 弦 '+b+' 品').join('，')+'　·　'+e.duration+' ms　·　MIDI '+e.midi.join(' / ')+(e.reviewed?'　已复核 '+e.pick:e.uncertain?'　待复听':'')}
+function clear(){for(const n of voices)n.stop();voices=[];scheduled=0}
+function sound(e,now){
+ for(const m of e.midi){
+  const node=ctx.createOscillator(),gain=ctx.createGain();
+  node.type='triangle';node.frequency.value=440*2**((m-69)/12);
+  const t=ctx.currentTime+Math.max(0,e.ms-now)/1000/audio.playbackRate;
+  gain.gain.setValueAtTime(.0001,t);gain.gain.exponentialRampToValueAtTime(.08/Math.sqrt(e.midi.length),t+.004);
+  const end=t+Math.max(.02,e.duration/1000/audio.playbackRate);gain.gain.exponentialRampToValueAtTime(.0001,end);
+  node.connect(gain).connect(ctx.destination);node.start(t);node.stop(end+.01);voices.push(node);
+  node.onended=()=>{voices=voices.filter(n=>n!==node)};
+ }
+}
+function jump(ms){clear();audio.currentTime=Math.max(0,Math.min(ms,s.ms-1))/1000;refresh()}
+function refresh(){
+ const t=audio.currentTime*1000;
+ if(loop&&!audio.paused&&current>=0&&t>=Math.min(s.ms,bars[current].at(-1))-.5){jump(bars[current][0]);return}
+ let i=current;
+ if(i<0||t<bars[i][0]||t>=bars[i].at(-1))i=Math.max(0,bars.findLastIndex(b=>b[0]<=t));
+ if(i!==current)render(i);
+ const beats=bars[i],staff=document.querySelector('.staff'),pct=(t-beats[0])/(beats.at(-1)-beats[0]);
+ const cursor=staff.offsetLeft+staff.clientWidth*pct,rack=$('rack');
+ $('cursor').style.left=cursor+'px';
+ if(cursor-rack.scrollLeft>rack.clientWidth-42||cursor<rack.scrollLeft)rack.scrollLeft=Math.max(0,cursor-rack.clientWidth*.32);
+ for(const e of grouped[i])$(e.id).classList.toggle('on',e.ms<=t&&t<e.ms+e.duration);
+ seek.value=t;$('time').textContent=time(t)+' / '+time(s.ms);draw(t);
+ if(!audio.paused&&ctx&&$('mode').value!=='mix'){
+  const until=Math.min(t+100,loop?beats.at(-1):s.ms);
+  for(const e of [...grouped[i],...(grouped[i+1]||[])]){if(e.ms>=until)break;if(e.ms>=Math.max(scheduled,t-35))sound(e,t)}
+  scheduled=until;
+ }
+}
+function frame(){refresh();if(!audio.paused)requestAnimationFrame(frame)}
+async function start(){ctx??=new AudioContext();await ctx.resume();await audio.play()}
+play.onclick=()=>audio.paused?start():audio.pause();
+audio.onplay=()=>{play.textContent='Ⅱ 暂停';frame()};
+audio.onpause=()=>{play.textContent='▶ 播放';clear()};
+audio.onended=()=>{if(loop){jump(bars[current][0]);start()}};
+$('speed').onchange=e=>{clear();audio.playbackRate=parseFloat(e.target.value)};
+$('mode').onchange=e=>{clear();audio.muted=e.target.value==='tab';audio.volume=e.target.value==='both' ? .47 : 1};
+$('loop').onclick=()=>{loop=!loop;$('loop').classList.toggle('active',loop);$('loop').setAttribute('aria-pressed',loop);clear()};
+$('prev').onclick=()=>{render(Math.max(0,current-1));jump(bars[current][0])};
+$('next').onclick=()=>{render(Math.min(current+1,bars.length-1));jump(bars[current][0])};
+$('flag').disabled=!flags.length;
+$('flag').onclick=()=>{const e=flags.find(e=>e.ms>audio.currentTime*1000+1)||flags[0];render(e.bar-1);jump(e.ms);describe(e)};
+seek.oninput=()=>{loop=false;$('loop').classList.remove('active');$('loop').setAttribute('aria-pressed',false);jump(Number(seek.value))};
+$('wave').onclick=e=>{seek.value=e.offsetX/$('wave').clientWidth*s.ms;seek.oninput()};
+document.onkeydown=e=>{if(['INPUT','SELECT','BUTTON'].includes(e.target.tagName)&&!(e.target.tagName==='BUTTON'&&e.code.startsWith('Arrow')))return;const id={Space:'play',ArrowRight:'next',ArrowLeft:'prev'}[e.code];if(id){e.preventDefault();$(id).click()}};
+window.onresize=refresh;refresh();
+</script>
+</html>

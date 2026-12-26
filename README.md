@@ -1,2 +1,63 @@
-# fret-island-harness
-弦岛 · Local guitar transcription and multimodal review. Turn recordings into playable tabs with time-aligned evidence, constrained model edits and offline playback.
+# 弦岛 · FretIsland Harness
+
+**把录音变成可跟练的吉他谱，让不同多模态模型逐小节参与复核。** 本地算法负责测量起音、估计音高、生成可弹的弦品组合。模型接收短音频、频谱图和候选表，选出更可信的组合，或留给人复听。
+
+[English quick start](docs/english.md) · [模型接入](docs/review.md) · [本地分轨和算法](docs/models.md) · [评测方法](docs/evaluation.md) · [MIT](LICENSE)
+
+![合成校准信号第一小节的频谱，上方是主音，下方是节奏。橙色线标记复听点。](docs/calibration.png)
+
+图中每条竖线都是实测起音。左下角 `e00001` 对应四音和弦。模型可以选择保留四音、改用候选中的三音或提出去掉误检。它无法将这一拍移到别处。
+
+## 先试一次
+
+安装 Python 3.10 或更新版本，建议用 3.12。在新虚拟环境运行以下命令。基础示例不需要 GPU、密钥或模型权重。
+
+```sh
+git clone https://github.com/wuji3925/fret-island-harness.git
+cd fret-island-harness
+python -m pip install .
+fret demo runs/demo
+fret pack runs/demo/take --uncertain
+```
+
+双击 **`runs/demo/take/review.html`**。切换「听录音」「听谱」「录音 + 谱」，点击橙色数字后循环本小节。示例音频为程序生成的双轨校准信号，方便对照已知的起音和音高。
+
+## 处理自己的录音
+
+| 输入 | 命令 |
+| --- | --- |
+| 单音吉他 | `fret analyze guitar.wav runs/solo --mono --bpm 96` |
+| 含和弦的吉他 | `fret analyze guitar.flac runs/chords --capo 2` |
+| 已对齐的两条分轨 | `fret analyze lead.wav runs/duo --rhythm rhythm.wav --beats beats.json` |
+| 完整混音 | [准备五个权重](docs/models.md) 后运行 `fret studio mix.flac runs/band --models models` |
+
+`analyze` 直接将结果写进指定目录。`studio` 在该目录下生成 `stems/` 和 `take/`，后续复核针对 `take/`。使用空输出目录以保留已有记录。基础分析更适合清晰吉他录音，直接分析乐队混音时，人声和鼓容易造成误检。
+
+| 文件 | 用途 |
+| --- | --- |
+| `review.html` | 内嵌试听音频的离线双轨六线谱 |
+| `score.json` | 起音、时值、候选、弦品、声部和复核状态 |
+| `island.json` | 弦岛前端 Score 格式，保存独立轨道的毫秒偏移 |
+| `take.mid` | 按声部和琴弦分配的 MIDI，包含速度变化 |
+| `session.json`、`history.json` | 原始测量和采纳记录，支持重放与撤销 |
+
+## 让其他模型复核
+
+- **能调用工具的模型**　安装 `python -m pip install ".[mcp]"`，在客户端注册 [stdio 配置](examples/mcp.json)。调用 `overview`、`inspect_bar`、`propose` 即可。默认提供 JSON 和图像，可选音频。
+- **有 HTTP 接口的模型**　`fret review` 支持 Chat Completions、Messages 和 generateContent 三种请求格式。图像、音频或文本可选，默认只连接本地服务。
+- **只有对话界面的模型**　把 `pack` 生成的提示词、频谱图和可选 WAV 交给模型，把 JSON 回复保存到本地。无需 SDK。
+
+[接入教程](docs/review.md) 包含命令、JSON 约束和可直接交给智能体的说明。模型建议只会暂存。先用 `fret check` 预览，再用 `fret apply` 采纳，使用 `fret undo` 撤回。复核机制会检查录音绑定、小节、事件、候选和实际弦品，无法保证听辨一定正确。
+
+## 验证与限制
+
+```sh
+python -m pip install -e ".[test,mcp]"
+python -m pytest -q
+ruff check .
+fret eval runs/demo/take runs/demo/fixture/reference.json
+```
+
+合成样例覆盖 12 次起音、24 个音。这个测试衡量确定性回归。真实混音中，分轨串音、强失真、弱起、推弦和声部交叉都可能造成偏差。详见[评测记录](docs/evaluation.md)。
+
+本项目抽取了弦岛的转谱与复核流程，提供独立试听页。原工程的私人曲库、录音、专辑封面、逐曲校订、第三方权重和完整练习站点均未随仓库分发。**导出的 HTML 包含音频，分享前请检查内容。**

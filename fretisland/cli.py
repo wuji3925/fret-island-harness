@@ -1,0 +1,227 @@
+"""CLI entry points. Only 'review' makes model requests."""
+
+import argparse
+import sys
+from pathlib import Path
+
+from . import __version__
+from .evidence import packet, write_packet
+from .export import export
+from .fixture import demo
+from .metrics import evaluate
+from .providers import call
+from .session import accept, canonical, load, materialize, save, start, state
+
+
+def parser():
+    main = argparse.ArgumentParser(prog="fret", description=__doc__)
+    main.add_argument("--version", action="version", version=__version__)
+    commands = main.add_subparsers(dest="command", required=True)
+
+    def command(key, help):
+        cmd = commands.add_parser(key, help=help)
+        cmd.add_argument("folder", type=Path, help="Local run directory")
+        return cmd
+
+    command("demo", "Analyze a two-stem calibration fixture")
+    studio = commands.add_parser(
+        "studio", help="Mix to two guitar staves with five local checkpoints"
+    )
+    studio.add_argument("audio", type=Path)
+    studio.add_argument("folder", type=Path)
+    studio.add_argument("--models", type=Path, required=True)
+    studio.add_argument("--device", choices=["cpu", "cuda"], default="cpu")
+    studio.add_argument("--capo", type=int, default=0)
+    studio.add_argument("--meter", type=int, default=4)
+    studio.add_argument("--bpm", type=float)
+    server = command("mcp", "Serve one analyzed run to an MCP client over stdio")
+    server.add_argument(
+        "--include-audio", action="store_true", help="Expose short WAVs to the MCP client"
+    )
+    split = commands.add_parser(
+        "separate", help="Separate a mix or guitar stem with local checkpoints"
+    )
+    split.add_argument("audio", type=Path)
+    split.add_argument("folder", type=Path)
+    split.add_argument("--guitar-model", type=Path)
+    split.add_argument("--parts-model", type=Path)
+    split.add_argument("--device", choices=["cpu", "cuda"], default="cpu")
+    analysis = commands.add_parser("analyze", help="Transcribe a recording")
+    analysis.add_argument("audio", type=Path)
+    analysis.add_argument("folder", type=Path)
+    analysis.add_argument("--rhythm", type=Path, help="Separate aligned rhythm guitar stem")
+    analysis.add_argument("--mono", action="store_true", help="One pitch per lead attack")
+    analysis.add_argument("--model", type=Path, help="Optional trusted local GuITab ONNX model")
+    analysis.add_argument("--onsets", type=Path, help="Local Kroma guitar safetensors checkpoint")
+    analysis.add_argument("--device", choices=["cpu", "cuda"], default="cpu")
+    analysis.add_argument("--capo", type=int, default=0)
+    analysis.add_argument("--meter", type=int, default=4, help="Quarter beats per measure")
+    group = analysis.add_mutually_exclusive_group()
+    group.add_argument("--bpm", type=float)
+    group.add_argument("--beats", type=Path, help="JSON beat boundaries in integer ms")
+    for name, desc in [
+        ("pack", "Write local evidence for any model"),
+        ("review", "Request a proposal from an endpoint"),
+    ]:
+        cmd = command(name, desc)
+        select = cmd.add_mutually_exclusive_group(required=True)
+        select.add_argument("--bar", type=int, action="append")
+        select.add_argument(
+            "--uncertain", action="store_true", help="All bars containing unresolved attacks"
+        )
+        if name == "review":
+            cmd.add_argument("--protocol", choices=["chat", "messages", "generate"], default="chat")
+            cmd.add_argument("--endpoint", required=True)
+            cmd.add_argument("--model", required=True)
+            cmd.add_argument("--mode", choices=["text", "image", "audio", "both"], default="image")
+            cmd.add_argument(
+                "--allow-remote",
+                action="store_true",
+                help="Send selected evidence to remote HTTPS endpoint",
+            )
+    for key, desc in [
+        ("check", "Check proposals and preview the changes"),
+        ("apply", "Validate and commit proposals together"),
+    ]:
+        cmd = command(key, desc)
+        cmd.add_argument("patches", type=Path, nargs="+")
+        cmd.add_argument(
+            "--allow-removal", action="store_true", help="Permit suppressing an attack"
+        )
+    command("undo", "Revert the last accepted proposal")
+    command("export", "Regenerate the player and score files")
+    metric = command("eval", "Compare to labeled attacks")
+    metric.add_argument("reference", type=Path)
+    metric.add_argument("--tolerance", type=int, default=50)
+    return main
+
+
+def describe(folder, score):
+    warning = export(folder, score)
+    if warning:
+        print("Skipped island.json:", warning, file=sys.stderr)
+    live = [e for e in score["events"] if e["midi"]]
+    print(
+        canonical(
+            dict(
+                bpm=score["bpm"],
+                attacks=len(live),
+                notes=sum(len(e["midi"]) for e in live),
+                unresolved=sum(e["uncertain"] and not e.get("reviewed", False) for e in live),
+            )
+        )
+    )
+    print(folder / "review.html")
+
+
+def run(args):
+    folder = args.folder
+    cmd = args.command
+    if cmd == "studio":
+        from .studio import transcribe
+
+        score = transcribe(
+            args.audio, folder, args.models, args.capo, args.meter, args.bpm, args.device
+        )
+        describe(folder / "take", score)
+        return
+    if cmd == "mcp":
+        from .server import create
+
+        create(folder.resolve(), args.include_audio).run(transport="stdio")
+        return
+    if cmd == "separate":
+        from .split import separate
+
+        separate(args.audio, folder, args.guitar_model, args.parts_model, args.device)
+        return
+    if cmd == "demo":
+        if folder.exists() and any(folder.iterdir()):
+            raise ValueError("Choose an empty output folder")
+        inputs = folder / "fixture"
+        demo(inputs)
+        # The fixture lives alongside the run, never in a published dataset.
+        audio = inputs / "lead.wav"
+        score = start(audio, folder / "take", rhythm=inputs / "rhythm.wav", bpm=120)
+        describe(folder / "take", score)
+        print(canonical(evaluate(score, load(inputs / "reference.json"))))
+        return
+    if cmd == "analyze":
+        score = start(
+            args.audio,
+            folder,
+            rhythm=args.rhythm,
+            capo=args.capo,
+            mono=args.mono,
+            bpm=args.bpm,
+            beats=load(args.beats) if args.beats else None,
+            meter=args.meter,
+            model=args.model,
+            onsets=args.onsets,
+            device=args.device,
+        )
+        describe(folder, score)
+        return
+    session, history, score = state(folder)
+    if cmd == "eval":
+        print(canonical(evaluate(score, load(args.reference), args.tolerance)))
+        return
+    if cmd in {"pack", "review"}:
+        numbers = args.bar or sorted(
+            {e["bar"] for e in score["events"] if e["uncertain"] and not e.get("reviewed")}
+        )
+        if not numbers:
+            print("No unresolved bars")
+        for number in dict.fromkeys(numbers):
+            if cmd == "pack":
+                print(write_packet(folder, session, score, number))
+                continue
+            evidence = packet(folder, session, score, number)
+            proposal = call(
+                evidence,
+                endpoint=args.endpoint,
+                model=args.model,
+                protocol=args.protocol,
+                mode=args.mode,
+                allow_remote=args.allow_remote,
+            )
+            if not isinstance(proposal, dict) or proposal.get("bar") != number:
+                raise ValueError("Model answered a different bar")
+            accept(session, history, proposal)
+            dest = folder / "proposals"
+            dest.mkdir(exist_ok=True)
+            path = dest / f"{number:04d}-{evidence[0]['binding'][:10]}.json"
+            save(path, proposal)
+            print(path)
+        return
+    if cmd in {"apply", "check"}:
+        for path in args.patches:
+            patch = load(path)
+            after = accept(session, history, patch)
+            for before, new in zip(score["events"], after["events"], strict=False):
+                if new["pick"] != before["pick"]:
+                    print(new["id"], before["midi"], "->", new["midi"])
+                    if not new["midi"] and not args.allow_removal and cmd == "apply":
+                        raise ValueError("Suppression requires --allow-removal after listening")
+            if patch["edits"]:
+                history.append(patch)
+            score = after
+        if cmd == "check":
+            print("Validated. No files changed.")
+            return
+        save(folder / "history.json", history)
+    if cmd == "undo":
+        if not history:
+            raise ValueError("No proposal to undo")
+        history.pop()
+        score = materialize(session, history)
+        save(folder / "history.json", history)
+    describe(folder, score)
+
+
+def main():
+    cli = parser()
+    try:
+        run(cli.parse_args())
+    except (ValueError, OSError, ImportError, RuntimeError, KeyError, TypeError) as exc:
+        cli.error(str(exc))

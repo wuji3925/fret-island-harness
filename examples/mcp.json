@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "fretisland": {
+      "command": "fret",
+      "args": ["mcp", "/absolute/path/to/runs/demo/take"]
+    }
+  }
+}

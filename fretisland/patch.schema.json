@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "FretIsland review patch v1",
+  "type": "object",
+  "required": ["binding","bar","edits"],
+  "additionalProperties": false,
+  "properties": {
+    "binding": {"type":"string","pattern":"^[a-f0-9]{64}$"},
+    "bar": {"type":"integer","minimum":1},
+    "edits": {
+      "type":"array",
+      "uniqueItems":true,
+      "items":{
+        "type":"object",
+        "additionalProperties":false,
+        "required":["id","pick"],
+        "properties":{
+          "id":{"type":"string","pattern":"^e[0-9]{5,}$"},
+          "pick":{"enum":["A","B","C","X"]}
+        }
+      }
+    }
+  }
+}

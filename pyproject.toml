@@ -1,0 +1,40 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fret-island-harness"
+version = "0.1.0"
+description = "Local guitar transcription and bounded multimodal review"
+requires-python = ">=3.10"
+license = {text = "MIT"}
+readme = "README.md"
+dependencies = ["numpy>=1.24", "scipy>=1.10", "soundfile>=0.12", "pillow>=10.1", "mido>=1.3"]
+
+[project.optional-dependencies]
+mcp = ["mcp>=1.12,<2"]
+studio = ["beat-this>=1.1", "librosa>=0.10.2", "onnxruntime>=1.17", "safetensors>=0.5", "soxr>=0.3", "torch>=2.6"]
+neural = ["librosa>=0.10.2", "onnxruntime>=1.17", "safetensors>=0.5", "soxr>=0.3", "torch>=2.6"]
+split = ["torch>=2.6", "safetensors>=0.5", "librosa>=0.10.2"]
+test = ["pytest>=8", "mido>=1.3", "ruff>=0.9"]
+
+[project.scripts]
+fret = "fretisland.cli:main"
+
+[tool.setuptools]
+packages = ["fretisland"]
+
+[tool.setuptools.package-data]
+fretisland = ["*.html", "*.json"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E4","E7","E9","F","I","B"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[project.urls]
+Repository = "https://github.com/wuji3925/fret-island-harness"
