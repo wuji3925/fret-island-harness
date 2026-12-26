@@ -19,12 +19,12 @@ from fretisland.session import load
 from fretisland.spatial import stereo
 
 
-def case(index, root):
+def case(index, root, extended=False):
     dest = root / f"{index:05d}.npz"
     if dest.exists():
         raise ValueError("Use an empty training directory")
-    rng = np.random.default_rng(174289 + index)
-    seed = 50000000 + index
+    rng = np.random.default_rng((642008 if extended else 174289) + index)
+    seed = (208000000 if extended else 50000000) + index
     meter = int(rng.integers(3, 6))
     capo = int(rng.integers(0, 6))
     bpm = int(rng.integers(78, 154))
@@ -34,7 +34,11 @@ def case(index, root):
     with TemporaryDirectory() as tmp:
         path = Path(tmp) / "guitars"
         family = index % 8
-        if family in (0, 3, 6, 7):
+        if extended and (family in (0, 3, 6, 7) or (family == 5 and index % 16 == 5)):
+            from examples.saturation import exercise
+
+            labels = exercise(path, seed, bpm, meter, div, capo, bars)
+        elif family in (0, 3, 6, 7) or (extended and family == 5):
             labels = amplifier(path, seed, bpm, meter, div, capo, bars)
         elif family in (1, 5):
             labels = room(path, seed, bpm, meter, capo, bars)
@@ -84,6 +88,9 @@ def main():
     p.add_argument("dest", type=Path)
     p.add_argument("--workers", type=int, default=2)
     p.add_argument("--cases", type=int, default=1152)
+    p.add_argument(
+        "--extended", action="store_true", help="Vary partials, timbre and saturation per string"
+    )
     args = p.parse_args()
     args.dest.mkdir(exist_ok=False, parents=True)
     total = 0
@@ -91,7 +98,10 @@ def main():
     count = 0
     with ProcessPoolExecutor(max_workers=args.workers) as pool:
         for i, (size, n) in enumerate(
-            pool.map(case, range(args.cases), [args.dest] * args.cases), 1
+            pool.map(
+                case, range(args.cases), [args.dest] * args.cases, [args.extended] * args.cases
+            ),
+            1,
         ):
             total += size
             notes += n

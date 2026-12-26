@@ -55,6 +55,11 @@ def parameters():
     return load(Path(__file__).with_name("context.json"))
 
 
+@lru_cache(maxsize=1)
+def additional_parameters():
+    return load(Path(__file__).with_name("timbre.json"))
+
+
 def _adjacent(x):
     zero = np.zeros_like(x[:1])
     return np.concatenate(
@@ -88,12 +93,22 @@ def forward(pitch, attacks, params):
     return linear("notes", h, False), linear("strike", c, False)
 
 
-def infer(audio, cells, data, cents, spectra=None, params=None):
+def infer(audio, cells, data, cents, spectra=None, params=None, blend=0.0):
+    if not 0 <= blend <= 1:
+        raise ValueError("Expected a blend in [0, 1]")
     params = parameters() if params is None else params
     names, pulse_names, pitch, attacks = features(audio, cells, data, cents, spectra)
     if params["version"] != 1 or names != params["pitch"] or pulse_names != params["attack"]:
         raise ValueError("Incompatible context weights")
-    notes, strikes = forward(pitch, attacks, params)
+    if blend:
+        other = additional_parameters()
+        if other["version"] != 1 or names != other["pitch"] or pulse_names != other["attack"]:
+            raise ValueError("Incompatible saturation weights")
+    notes, strikes = forward(pitch, attacks, other if blend == 1 else params)
+    if 0 < blend < 1:
+        tones, attack = forward(pitch, attacks, other)
+        notes = (1 - blend) * notes + blend * tones
+        strikes = (1 - blend) * strikes + blend * attack
     return softmax(notes[:, :, 0], axis=1), expit(notes[:, :, 1]), expit(strikes)
 
 

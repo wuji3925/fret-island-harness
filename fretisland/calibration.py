@@ -12,7 +12,7 @@ from .observation import observe, orient, pitch_focus
 from .recurrence import neighbours, pulse_grid
 from .resynthesis import listen, listen_scene, render
 from .session import clock, materialize, save
-from .spatial import pan_views, stereo
+from .spatial import independence, pan_views, stereo
 
 
 def _same_size(data, size):
@@ -29,7 +29,7 @@ def _stats(views, total):
     return dict(focus=focus, counts=activity, balance=balance, coverage=abundance)
 
 
-def choose_views(pair, guitar, cents, detector, model, *, explore=False):
+def choose_views(pair, guitar, cents, detector, model, *, explore=False, protect=False):
     """Use separated voices or a content-oriented stereo pair as primary evidence."""
 
     def record(y):
@@ -47,9 +47,15 @@ def choose_views(pair, guitar, cents, detector, model, *, explore=False):
         traces = traces[::-1]
         report["selected"] = "provided_reversed"
     spread = 0.0
-    separated = pan_views(guitar) if guitar is not None else None
+    reliable = False
+    if protect:
+        coherence = independence(pair)
+        reliable = coherence["confidence"] >= 0.65 and provided["balance"] >= 0.20
+        report["independence"] = coherence
+        report["preserve"] = reliable
+    separated = pan_views(guitar) if guitar is not None and not reliable else None
     origin = "stereo"
-    if separated is None or (explore and separated[1]["confidence"] < 0.35):
+    if not reliable and (separated is None or (explore and separated[1]["confidence"] < 0.35)):
         # Two imperfect estimates of the same scene can provide two useful
         # perspectives even when the recording itself is mono. Equalize their
         # scales for the pan histogram; don't amplify an empty track.
@@ -180,9 +186,9 @@ def calibrate(
         raise ValueError("Invalid capo or meter")
     if not rhythm:
         raise ValueError("Refinement requires two guitar views. Use --rhythm or studio.")
-    if decoder not in ("context", "strings", "adaptive", "phrases", "local"):
-        raise ValueError("Choose the context, strings, adaptive, phrases or local decoder")
-    adaptive = decoder in ("adaptive", "strings", "context")
+    if decoder not in ("timbre", "context", "strings", "adaptive", "phrases", "local"):
+        raise ValueError("Choose the timbre, context, strings, adaptive, phrases or local decoder")
+    adaptive = decoder in ("adaptive", "strings", "context", "timbre")
     pair = [read(lead), read(rhythm)]
     size = max(map(len, pair))
     pair = [_same_size(y, size) for y in pair]
@@ -197,7 +203,7 @@ def calibrate(
 
         detector = Notes(onsets, device)
     pair, voices, total, spatial, fallback, selection = choose_views(
-        pair, g, cents, detector, model, explore=adaptive
+        pair, g, cents, detector, model, explore=adaptive, protect=decoder == "timbre"
     )
     if beats is None and bpm is None:
         bpm = tempo(total.peaks() / 1000)
@@ -223,8 +229,12 @@ def calibrate(
             cents,
             read(mix) if mix else None,
             parts=pair if adaptive else None,
-            contact=decoder in ("strings", "context"),
-            contextual=decoder == "context",
+            contact=decoder in ("strings", "context", "timbre"),
+            contextual=decoder in ("context", "timbre"),
+            timbre=decoder == "timbre",
+            known_separation=selection["independence"]["confidence"]
+            if selection.get("preserve")
+            else 0.0,
         )
     if structured is None:
         bare = [[] for _ in beats[:-1]]

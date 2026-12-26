@@ -118,8 +118,12 @@ def decode(
     parts=None,
     contact=False,
     contextual=False,
+    timbre=False,
+    known_separation=0.0,
 ):
     """Return None rather than forcing a beat model on free or independent parts."""
+    if (timbre and not contextual) or (contextual and not contact):
+        raise ValueError("Timbre requires context, and context requires string evidence")
     groove, cells, data = subdivision_report(audio, beats, duration)
     if groove is None:
         return None
@@ -161,7 +165,7 @@ def decode(
         from .transients import classify
 
         separation, lead, brush, spectra = resolve(
-            parts, audio, records, cells, cents, shared, overlap
+            parts, audio, records, cells, cents, shared, overlap, known_separation
         )
         harmonic_lead = lead
         if separation < 0.90:
@@ -194,7 +198,12 @@ def decode(
         # Give individual tracks more weight when their attacks are independent,
         # while retaining timing and chord evidence from the joint scene.
         amount = 0.95 * (1 - 0.50 * separation)
-        lead_cond, strum_prob, strikes = infer(audio, cells, data, cents, spectra)
+        if timbre:
+            amount = 0.95 * (1 - 0.68 * separation)
+        timbre_weight = 1.0 if timbre else 0.0
+        lead_cond, strum_prob, strikes = infer(
+            audio, cells, data, cents, spectra, blend=timbre_weight
+        )
         conditional = clip(strum_prob / np.maximum(strikes[:, 1:2], 0.34))
         strokes = (1 - amount) * strokes + amount * strikes[:, 1]
         amount_shape = 0.66 * amount
@@ -278,10 +287,11 @@ def decode(
                 lrow = (1 - alpha * 1.30) * lrow + alpha * 1.30 * profile
             if amount > 0:
                 activity = float(strikes[j, 0])
-                lrow = (1 - amount) * lrow + amount * np.sqrt(lead_cond[j])
+                influence = amount * (1 - 0.75 * separation) if timbre else amount
+                lrow = (1 - influence) * lrow + influence * np.sqrt(lead_cond[j])
                 if consensus:
-                    lrow += 0.12 * amount * near * clip(lrow / 0.24)
-                attack_margin = (1 - amount) * attack_margin + amount * (activity - 0.47)
+                    lrow += 0.12 * influence * near * clip(lrow / 0.24)
+                attack_margin = (1 - influence) * attack_margin + influence * (activity - 0.47)
                 attrs["context_attack"] = round(activity, 4)
             lead_choices = _voice_options(lrow, new[j], capo, max(ambiguity, separation))
             onset = a.time if a.strength >= 0.33 else x.time
@@ -345,4 +355,6 @@ def decode(
     )
     if contextual:
         report["context_weight"] = float(amount)
+        if timbre:
+            report["timbre_weight"] = float(timbre_weight)
     return passages[0], passages[1], report

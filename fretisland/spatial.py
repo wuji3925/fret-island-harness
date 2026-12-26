@@ -20,6 +20,33 @@ def stereo(path):
     return audio
 
 
+def independence(pair):
+    """Check waveform and magnitude overlap before replacing supplied stems.
+
+    A shared onset clock does not imply shared pitches. Two genuinely separate
+    recordings can play the same rhythm, while copies or inverted copies of
+    one signal contain no independent evidence.
+    """
+    y = np.stack(pair).astype("f", copy=False)
+    norm = np.linalg.norm(y, axis=1)
+    if min(norm) <= max(1e-8, 0.005 * max(norm)) or y.shape[1] < 2048:
+        return {"wave": 1.0, "spectrum": 1.0, "confidence": 0.0}
+    cosine = float(np.clip(abs(np.dot(y[0], y[1])) / np.prod(norm), 0, 1))
+    power = np.zeros(2)
+    shared = 0.0
+    window = 8 * SR
+    for j in range(0, y.shape[1], window):
+        x = y[:, j : j + window]
+        if x.shape[1] < 2048:
+            continue
+        magnitudes = abs(stft(x, nperseg=2048, noverlap=1536, axis=-1)[2])
+        shared += float((magnitudes[0] * magnitudes[1]).sum(dtype=float))
+        power += (magnitudes**2).sum((1, 2), dtype=float)
+    overlap = float(np.clip(shared / max(1e-12, np.sqrt(np.prod(power))), 0, 1))
+    evidence = np.clip((0.64 - overlap) / 0.27, 0, 1) * np.clip((0.28 - cosine) / 0.22, 0, 1)
+    return {"wave": cosine, "spectrum": overlap, "confidence": float(evidence)}
+
+
 def _modes(counts):
     """Fit two equal-angle panning axes to reliable stereo bins."""
     x = np.linspace(-1, 1, len(counts))

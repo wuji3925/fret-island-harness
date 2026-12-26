@@ -60,8 +60,9 @@ def measure(audio, times, width, cents):
     return 0.40 * roots(current) + 0.60 * roots(fresh)
 
 
-def resolve(parts, audio, records, cells, cents, shared, overlap):
+def resolve(parts, audio, records, cells, cents, shared, overlap, known_separation=0.0):
     separation = float(clip((0.90 - overlap) * 4) * clip((0.81 - np.median(shared)) * 3))
+    separation = max(separation, known_separation)
     times = np.array([c.time for c in cells])
     width = int(np.clip(np.median(np.diff(times)) * 0.76, 95, 182))
     if separation < 0.025:

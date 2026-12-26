@@ -18,11 +18,14 @@ from fretisland.session import load, save
 KINDS = ("additive", "strings", "room", "amplified")
 
 
-def specifications(develop):
-    rng = np.random.default_rng(30773 if develop else 91823)
-    for j in range(6 if develop else 12):
-        for family, kind in enumerate(KINDS):
-            seed = (60000000 if develop else 80000000) + j * 10 + family
+def specifications(develop, timbre=False):
+    offset = 250000000 if timbre else 0
+    rng = np.random.default_rng(offset + (30773 if develop else 91823))
+    count = (4 if develop else 8) if timbre else (6 if develop else 12)
+    kinds = (*KINDS, "saturation") if timbre else KINDS
+    for j in range(count):
+        for family, kind in enumerate(kinds):
+            seed = offset + (60000000 if develop else 80000000) + j * 10 + family
             bpm = int(rng.integers(76, 153))
             meter = [3, 4, 4, 5][(j + family) % 4]
             div = 3 if j % 4 == 1 and kind != "room" else 2
@@ -50,10 +53,17 @@ def run(job):
             elif kind == "amplified":
                 ref = amplifier(data, seed, bpm, meter, div, capo, 12)
                 settings["mix"] = data / "mix.wav"
+            elif kind == "saturation":
+                from examples.saturation import exercise
+
+                ref = exercise(data, seed, bpm, meter, div, capo, 12, clean=True)
+                settings["mix"] = data / "mix.wav"
             else:
                 _, ref = additive(data, seed, bpm, meter, div, capo=capo)
         sides = [("regular", (data / "lead.wav", data / "rhythm.wav"))]
-        if kind in ("strings", "amplified"):
+        if kind == "saturation":
+            sides.append(("clean", (data / "lead_dry.wav", data / "rhythm_dry.wav")))
+        if kind in ("strings", "amplified", "saturation"):
             # Collapse both views and the guitar bus to identical mono observations.
             import soundfile as sf
 
@@ -83,9 +93,9 @@ def run(job):
 
 
 def summarize(rows):
-    for group in ("regular", "mono"):
+    for group in ("regular", "mono", "clean"):
         subset = [r for r in rows if r["set"] == group]
-        for kind in (*KINDS, "overall"):
+        for kind in (*KINDS, "saturation", "overall"):
             part = [r["result"] for r in subset if kind == "overall" or r["spec"][0] == kind]
             if not part:
                 continue
@@ -95,10 +105,9 @@ def summarize(rows):
                     for lane in ["all", "lead", "rhythm"]
                 }
                 print(group, kind, mode, len(part), numbers)
-            if "strings" in part[0] and "context" in part[0]:
-                diff = np.array(
-                    [r["context"]["all"]["f1"] - r["strings"]["all"]["f1"] for r in part]
-                )
+            old, new = ("context", "timbre") if "timbre" in part[0] else ("strings", "context")
+            if old in part[0] and new in part[0]:
+                diff = np.array([r[new]["all"]["f1"] - r[old]["all"]["f1"] for r in part])
                 print(
                     "change",
                     round(100 * float(diff.mean()), 2),
@@ -114,11 +123,17 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("--workers", type=int, default=2)
     parser.add_argument("--develop", action="store_true")
-    parser.add_argument("--modes", nargs="+", default=["strings", "context"])
+    parser.add_argument("--modes", nargs="+")
+    parser.add_argument(
+        "--timbre", action="store_true", help="New exercises with saturated strings and clean stems"
+    )
     args = parser.parse_args()
     if args.output.exists():
         parser.error("Choose a new output file")
-    jobs = [(s, args.modes) for s in specifications(args.develop)]
+    modes = args.modes or (
+        ["strings", "context", "timbre"] if args.timbre else ["strings", "context"]
+    )
+    jobs = [(s, modes) for s in specifications(args.develop, args.timbre)]
     rows = []
     with ProcessPoolExecutor(max_workers=args.workers) as pool:
         for batch in pool.map(run, jobs):
