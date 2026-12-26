@@ -15,10 +15,10 @@ GUIDE = """Review guitar transcription from this local recording. The image show
 (brighter = stronger, higher on the page = higher pitch). Vertical lines mark measured attacks.
 Harmonics are not necessarily independent notes. MIDI is sounding pitch. Times are absolute ms.
 Only return a single JSON object with exactly binding, bar and edits. Copy binding and bar.
-An edit is {"id":"event identifier","pick":"one supplied choice letter"}. A is the baseline,
+An edit is {"id":"event identifier","pick":"one supplied choice letter"}. A is the baseline.
 If A is empty, B or C can restore a locally supported missed attack. X suppresses a likely
 false onset when offered. When available, calibration.loss compares resynthesized hypotheses
-(lower residual is better); peer_beats are zero-based analogue beats, not ground truth.
+(lower residual is better). The zero-based peer_beats identify similar passages.
 Pick only from each event's choices and only
 where editable=true. Use [] for edits if unsure. Do not invent events or advance the clock."""
 

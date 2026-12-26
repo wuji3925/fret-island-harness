@@ -29,3 +29,10 @@ models/
 **/history.json
 **/proposals/
 **/fixture/
+**/calibration.json
+**/votes.json
+**/votes/
+**/audit.json
+**/details/
+**/balanced/
+**/single/

@@ -1,0 +1,99 @@
+"""Pool disjoint reviewer ballots without overwriting the original observations."""
+
+import shutil
+from collections import Counter, defaultdict
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from .export import export
+from .session import bindings, check_patch, load, materialize, save, state
+
+
+def _ballots(reviews, score, tokens):
+    votes = defaultdict(Counter)
+    seen_files = set()
+    covered = set()
+    for path in reviews:
+        files = sorted(path.glob("*.json")) if path.is_dir() else [path]
+        if not files:
+            raise ValueError("No proposal files in reviewer directory")
+        seen_bars = set()
+        for f in files:
+            if f.resolve() in seen_files:
+                raise ValueError("A proposal cannot be counted twice")
+            seen_files.add(f.resolve())
+            proposal = load(f)
+            check_patch(score, tokens, proposal)
+            bar = proposal["bar"]
+            if bar in seen_bars:
+                raise ValueError("Use one patch per bar for each reviewer")
+            covered.add(bar)
+            seen_bars.add(bar)
+            for edit in proposal["edits"]:
+                votes[edit["id"]][edit["pick"]] += 1
+    return votes, covered
+
+
+def combine(take, destination, reviews):
+    """Make a fresh, replayable take. Missing proposals count as abstentions."""
+    take, destination = Path(take), Path(destination)
+    if destination.exists():
+        raise ValueError("Choose a new output path")
+    groups = [Path(r) for r in reviews]
+    if not groups or len(set(p.resolve() for p in groups)) != len(groups):
+        raise ValueError("Supply distinct reviewer paths")
+    session, history, score = state(take)
+    tokens = bindings(session, score)
+    votes, covered = _ballots(groups, score, tokens)
+    needed = len(groups) // 2 + 1
+    tally = dict(
+        reviewers=len(groups),
+        required=needed,
+        bars=len(covered),
+        editable=0,
+        accepted=0,
+        abstained=0,
+        contested=0,
+        changed=0,
+        added=0,
+        replaced=0,
+        removed=0,
+    )
+    edits = defaultdict(list)
+    for e in score["events"]:
+        if e["bar"] not in covered or not e["uncertain"]:
+            continue
+        tally["editable"] += 1
+        counts = votes.get(e["id"], {})
+        tally["contested"] += int(len(counts) > 1)
+        winner = next((p for p, c in counts.items() if c >= needed), None)
+        if winner is None:
+            tally["abstained"] += 1
+            continue
+        tally["accepted"] += 1
+        if winner != e["pick"]:
+            tally["changed"] += 1
+            tally[
+                "added" if not e["midi"] else "removed" if not e["choices"][winner] else "replaced"
+            ] += 1
+        edits[e["bar"]].append({"id": e["id"], "pick": winner})
+    appended = [dict(bar=b, binding=tokens[str(b)], edits=edits[b]) for b in sorted(edits)]
+    derived = materialize(session, history + appended)
+    destination.parent.mkdir(exist_ok=True, parents=True)
+    with TemporaryDirectory(dir=destination.parent) as scratch:
+        stage = Path(scratch) / "take"
+        stage.mkdir()
+        for lane in session["sources"]:
+            shutil.copyfile(take / (lane + ".wav"), stage / (lane + ".wav"))
+        for name in ("session.json", "calibration.json"):
+            if (take / name).is_file():
+                shutil.copyfile(take / name, stage / name)
+        save(stage / "history.json", history + appended)
+        if state(stage)[2] != derived:
+            raise ValueError("Replayed output does not match the vote")
+        warning = export(stage, derived)
+        if warning:
+            tally["island_warning"] = warning
+        save(stage / "votes.json", dict(summary=tally, counts=dict(votes)))
+        stage.rename(destination)
+    return tally

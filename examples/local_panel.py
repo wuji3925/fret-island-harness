@@ -5,7 +5,6 @@ Example: python examples/local_panel.py TAKE CHECKPOINT OUTPUT --family smol
 """
 
 import argparse
-import hashlib
 import json
 import time
 from pathlib import Path
@@ -16,8 +15,9 @@ from PIL import Image
 from scipy.signal import resample_poly
 
 from fretisland.audio import SR
+from fretisland.manifest import fingerprint
 from fretisland.panel import confirm, decision, focus, question
-from fretisland.session import binding, load, save, state
+from fretisland.session import bindings, digest, load, save, state
 
 
 def load_reviewer(family, folder, device):
@@ -127,8 +127,38 @@ def patch(card, rows, method):
     )
 
 
+def checkpoint_id(folder):
+    """Same path with new weights must invalidate a resumed review."""
+    assets = {".bin", ".safetensors", ".json", ".txt", ".model", ".jinja"}
+    files = {
+        f.name: fingerprint(f)
+        for f in sorted(folder.iterdir())
+        if f.is_file() and f.suffix in assets
+    }
+    if not files:
+        raise ValueError("Expected a local processor and model checkpoint")
+    return digest(files)
+
+
+def validate_rows(card, rows, single):
+    wanted = [e for e in card["events"] if e["editable"]]
+    if len(rows) != len(wanted):
+        raise ValueError("Incomplete review")
+    for event, row in zip(wanted, rows, strict=True):
+        if event["id"] != row["id"] or row["bar"] != card["bar"]:
+            raise ValueError("Unrelated review row")
+        for method, trial in [("first", 1), ("second", 2)] + ([("single", 0)] if single else []):
+            _, mapping = question(event, trial=trial)
+            if row[method] != decision(row[method]["scores"], mapping):
+                raise ValueError("Inconsistent option mapping or decision")
+        if row["balanced"] != confirm(row["first"], row["second"]):
+            raise ValueError("Inconsistent balanced decision")
+
+
 def review(args):
     session, _, score = state(args.take)
+    tokens = bindings(session, score)
+    identity = checkpoint_id(args.checkpoint)
     include_audio = args.family == "omni"
     tracks = {}
     if include_audio:
@@ -146,7 +176,7 @@ def review(args):
     for packet in sorted((args.take / "packets").iterdir()):
         card = load(packet / "request.json")
         bar = card["bar"]
-        if card["binding"] != binding(session, score, bar):
+        if card["binding"] != tokens.get(str(bar)):
             continue
         if bar in valid_bars:
             raise ValueError("Duplicate packet")
@@ -159,7 +189,10 @@ def review(args):
             single=args.single,
             binding=card["binding"],
             bar=bar,
-            checkpoint_id=hashlib.sha256(str(args.checkpoint.resolve()).encode()).hexdigest(),
+            checkpoint_id=identity,
+            card_id=digest(card),
+            image_id=fingerprint(packet / "evidence.png"),
+            script_id=fingerprint(Path(__file__)),
         )
         if dest.exists():
             prior = load(dest)
@@ -181,6 +214,8 @@ def review(args):
                 row["second"] = classify(e, picture, wave, 2)
                 row["balanced"] = confirm(row["first"], row["second"])
                 rows.append(row)
+        validate_rows(card, rows, args.single)
+        if not dest.exists():
             save(dest, dict(config=config, rows=rows))
         for method in ["balanced", "single"] if args.single else ["balanced"]:
             save(args.output / method / name, patch(card, rows, method))

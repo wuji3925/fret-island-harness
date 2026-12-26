@@ -106,7 +106,17 @@ def parser():
                 "--preview", type=Path, help="Export the proposed score in a fresh folder"
             )
     command("undo", "Revert the last accepted proposal")
+    group = command("combine", "Create a new take from one reviewer or a strict majority")
+    group.add_argument("output", type=Path)
+    group.add_argument(
+        "reviews", type=Path, nargs="+", help="One patch directory or file per reviewer"
+    )
     command("export", "Regenerate the player and score files")
+    for name, desc in [
+        ("seal", "Record hashes of a blind run"),
+        ("verify", "Recheck a frozen run"),
+    ]:
+        command(name, desc).add_argument("manifest", type=Path)
     metric = command("eval", "Compare to labeled attacks")
     metric.add_argument("reference", type=Path)
     metric.add_argument("--tolerance", type=int, default=50)
@@ -143,6 +153,11 @@ def describe(folder, score):
 def run(args):
     folder = args.folder
     cmd = args.command
+    if cmd in ("seal", "verify"):
+        from .manifest import seal, verify
+
+        print(canonical((seal if cmd == "seal" else verify)(folder, args.manifest)))
+        return
     if cmd in ("studio", "analyze") and args.decoder and not args.refine:
         raise ValueError("--decoder requires --refine")
     if cmd == "studio":
@@ -231,6 +246,12 @@ def run(args):
             args.ceiling,
         )
         print(canonical(report))
+        return
+    if cmd == "combine":
+        from .ensemble import combine
+
+        print(canonical(combine(folder, args.output, args.reviews)))
+        print(args.output / "review.html")
         return
     session, history, score = state(folder)
     if cmd == "eval":

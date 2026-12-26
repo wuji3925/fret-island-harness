@@ -193,11 +193,17 @@ def bindings(session, score):
 
 def accept(session, history, patch):
     """Validate the entire response in memory. Invalid edits never partially apply."""
+    score = materialize(session, history)
+    check_patch(score, bindings(session, score), patch)
+    return materialize(session, history + [patch])
+
+
+def check_patch(score, tokens, patch):
+    """Validate one proposal against one fixed take, also usable in a blind vote."""
     if type(patch) is not dict or set(patch) != {"binding", "bar", "edits"}:
         raise ValueError("Expected exactly binding, bar and edits")
     bar = patch["bar"]
-    score = materialize(session, history)
-    if type(bar) is not int or patch["binding"] != binding(session, score, bar):
+    if type(bar) is not int or str(bar) not in tokens or patch["binding"] != tokens[str(bar)]:
         raise ValueError("Stale or unrelated review")
     allowed = {e["id"]: e["choices"] for e in score["events"] if e["bar"] == bar and e["uncertain"]}
     edits = patch["edits"]
@@ -215,4 +221,3 @@ def accept(session, history, patch):
         if key in seen or edit["pick"] not in allowed.get(key, {}):
             raise ValueError("Unknown, repeated, locked or out-of-bar decision")
         seen.add(key)
-    return materialize(session, history + [patch])
