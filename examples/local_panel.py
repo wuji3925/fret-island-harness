@@ -21,7 +21,7 @@ from fretisland.session import bindings, digest, load, save, state
 from fretisland.triage import rank_bars
 
 
-def load_reviewer(family, folder, device):
+def load_reviewer(family, folder, device, *, encode=False):
     import torch
     from transformers import AutoModelForImageTextToText, AutoProcessor, BitsAndBytesConfig
 
@@ -74,9 +74,30 @@ def load_reviewer(family, folder, device):
     if family == "omni":
         # We never ask the talker for speech. Avoid materializing unused logits.
         model.lm_head.register_forward_pre_hook(lambda module, args: (args[0][:, -1:],))
+    representation = []
+    if encode:
+
+        def capture(module, args):
+            representation.append(args[0][0, -1].detach().float().cpu().numpy().copy())
+
+        head = model.lm_head if family == "omni" else model.get_output_embeddings()
+        head.register_forward_pre_hook(capture)
 
     def classify(event, picture, wave, trial):
-        prompt, labels = question(event, audio=wave is not None, trial=trial)
+        if encode:
+            representation.clear()
+            role = "lead guitar" if event["lane"] == "lead" else "strummed rhythm guitar"
+            prompt = (
+                "The yellow pointers mark one pitch and the central instant. "
+                "Red is rising energy. Green is sustained energy. "
+                "The lower six bands show harmonics of that pitch. "
+                + ("The instant is 0.70 s in the clip. " if wave is not None else "")
+                + f"Does a new {role} note start at the marked pitch? Reply Y or N."
+            )
+            symbols = ["Y", "N"]
+        else:
+            prompt, labels = question(event, audio=wave is not None, trial=trial)
+            symbols = list(labels) + ["?"]
         content = [{"type": "image"}]
         kw = {"images": [picture]}
         if wave is not None:
@@ -91,7 +112,6 @@ def load_reviewer(family, folder, device):
             k: v.to(device, dtype=dtype if v.is_floating_point() else v.dtype)
             for k, v in inputs.items()
         }
-        symbols = list(labels) + ["?"]
         ids = [processor.tokenizer.encode(k, add_special_tokens=False) for k in symbols]
         if not all(len(row) == 1 for row in ids):
             raise ValueError("Expected one token per alternative")
@@ -104,6 +124,10 @@ def load_reviewer(family, folder, device):
                 .float()
                 .softmax(-1)
             )
+        if encode:
+            if len(representation) != 1:
+                raise ValueError("Expected one language-head input per note")
+            return representation.pop(), float(probs[0].item())
         return decision(dict(zip(symbols, probs.cpu().tolist(), strict=True)), labels)
 
     return classify
