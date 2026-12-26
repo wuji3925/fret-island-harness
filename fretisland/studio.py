@@ -85,7 +85,7 @@ def transcribe(
     device="cpu",
     *,
     refine=False,
-    decoder="phrases",
+    decoder="adaptive",
 ):
     if folder.exists() and any(folder.iterdir()):
         raise ValueError("Choose an empty output folder")

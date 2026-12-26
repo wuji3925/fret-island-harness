@@ -33,11 +33,13 @@ def confident(raw):
     return clip(raw / max(1e-7, typical * 0.23, raw.max() * 0.01))
 
 
-def brush_scores(cells, tones, onsets, levels):
+def brush_scores(cells, tones, onsets, levels, reliable=None):
     """Estimate sweep likelihood independently from the chord identity."""
     loud = np.array([c.loud for c in cells])
     strength = confident(tones.energy)
     active = (strength > 0.24) & (loud > np.percentile(loud, 90) * 0.048)
+    if reliable is not None and (active & reliable).sum() >= 10:
+        active &= reliable
     flux = np.stack([p.flux for p in cells])
     level = np.stack([p.level for p in cells])
     mass = level**0.4 * flux**0.6

@@ -64,8 +64,8 @@ def parser():
         )
         entry.add_argument(
             "--decoder",
-            choices=["phrases", "local"],
-            help="Select the refinement mode (default: phrases, with local fallback)",
+            choices=["adaptive", "phrases", "local"],
+            help="Select the refinement mode (default: adaptive, with local fallback)",
         )
     group = analysis.add_mutually_exclusive_group()
     group.add_argument("--bpm", type=float)
@@ -157,7 +157,7 @@ def run(args):
             args.bpm,
             args.device,
             refine=args.refine,
-            decoder=args.decoder or "phrases",
+            decoder=args.decoder or "adaptive",
         )
         describe(folder / "take", score)
         return
@@ -199,7 +199,7 @@ def run(args):
                 model=args.model,
                 onsets=args.onsets,
                 device=args.device,
-                decoder=args.decoder or "phrases",
+                decoder=args.decoder or "adaptive",
             )
             describe(folder, score)
             return

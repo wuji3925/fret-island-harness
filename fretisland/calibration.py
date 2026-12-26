@@ -29,7 +29,7 @@ def _stats(views, total):
     return dict(focus=focus, counts=activity, balance=balance, coverage=abundance)
 
 
-def choose_views(pair, guitar, cents, detector, model):
+def choose_views(pair, guitar, cents, detector, model, *, explore=False):
     """Use separated voices or a content-oriented stereo pair as primary evidence."""
 
     def record(y):
@@ -49,7 +49,7 @@ def choose_views(pair, guitar, cents, detector, model):
     spread = 0.0
     separated = pan_views(guitar) if guitar is not None else None
     origin = "stereo"
-    if separated is None:
+    if separated is None or (explore and separated[1]["confidence"] < 0.35):
         # Two imperfect estimates of the same scene can provide two useful
         # perspectives even when the recording itself is mono. Equalize their
         # scales for the pan histogram; don't amplify an empty track.
@@ -59,8 +59,12 @@ def choose_views(pair, guitar, cents, detector, model):
             report["correlation"] = overlap
             if 0.18 < overlap < 0.98:
                 scene = np.stack(pair, axis=1) * (rms.mean() / rms).astype("f")
-                separated = pan_views(scene)
-                origin = "estimated_pair"
+                alternative = pan_views(scene)
+                if alternative is not None and (
+                    separated is None or alternative[1]["confidence"] > separated[1]["confidence"]
+                ):
+                    separated = alternative
+                    origin = "estimated_pair"
     if separated is not None:
         audio, geometry = separated
         raw = [record(y) for y in audio]
@@ -165,7 +169,7 @@ def calibrate(
     model=None,
     onsets=None,
     device="cpu",
-    decoder="phrases",
+    decoder="adaptive",
     mix=None,
 ):
     """A new take. Callers never pass an earlier transcription or a score."""
@@ -176,8 +180,8 @@ def calibrate(
         raise ValueError("Invalid capo or meter")
     if not rhythm:
         raise ValueError("Refinement requires two guitar views. Use --rhythm or studio.")
-    if decoder not in ("phrases", "local"):
-        raise ValueError("Choose the phrases or local decoder")
+    if decoder not in ("adaptive", "phrases", "local"):
+        raise ValueError("Choose the adaptive, phrases or local decoder")
     pair = [read(lead), read(rhythm)]
     size = max(map(len, pair))
     pair = [_same_size(y, size) for y in pair]
@@ -192,7 +196,7 @@ def calibrate(
 
         detector = Notes(onsets, device)
     pair, voices, total, spatial, fallback, selection = choose_views(
-        pair, g, cents, detector, model
+        pair, g, cents, detector, model, explore=decoder == "adaptive"
     )
     if beats is None and bpm is None:
         bpm = tempo(total.peaks() / 1000)
@@ -204,7 +208,7 @@ def calibrate(
     profiles = total.pitch * total.level[:, None]
     links = neighbours(beats, profiles, meter)
     structured = None
-    if decoder == "phrases":
+    if decoder in ("phrases", "adaptive"):
         from .phrases import decode
 
         structured = decode(
@@ -217,6 +221,7 @@ def calibrate(
             capo,
             cents,
             read(mix) if mix else None,
+            parts=pair if decoder == "adaptive" else None,
         )
     if structured is None:
         bare = [[] for _ in beats[:-1]]
@@ -225,7 +230,7 @@ def calibrate(
         selection["decoder"] = "local"
     else:
         first, events, description = structured
-        selection["decoder"] = "phrases"
+        selection["decoder"] = decoder
         selection["groove"] = description
     stages = {"joint": _stage(first), "recurring": _stage(events)}
     for e in events:
@@ -238,7 +243,12 @@ def calibrate(
         }
     else:
         history = {
-            "joint": listen_scene(events, g if g is not None else np.stack(pair, axis=1), cents)
+            "joint": listen_scene(
+                events,
+                g if g is not None else np.stack(pair, axis=1),
+                cents,
+                exact=decoder == "adaptive",
+            )
         }
     stages["rendered"] = _stage(events)
     result = finalize(events, beats, meter, duration)

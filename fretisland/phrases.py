@@ -105,24 +105,31 @@ def _profiles(voices, total, cells):
     )
 
 
-def decode(audio, voices, total, beats, duration, meter, capo, cents, bass_source=None):
+def decode(audio, voices, total, beats, duration, meter, capo, cents, bass_source=None, parts=None):
     """Return None rather than forcing a beat model on free or independent parts."""
     groove, cells, data = subdivision_report(audio, beats, duration)
     if groove is None:
         return None
     overlap = min(cross_activity(*voices), cross_activity(*reversed(voices)))
-    if overlap < 0.48:
+    if parts is None and overlap < 0.48:
+        return None
+    if parts is not None and any(len(v.peaks(0.22)) < 6 for v in voices):
         return None
     div, phase, regularity = groove
     records, levels, attacks, combined, onsets = _profiles(voices, total, cells)
     shared = np.sum(levels[0] * levels[1], axis=1) / (
         np.linalg.norm(levels[0], axis=1) * np.linalg.norm(levels[1], axis=1) + 1e-6
     )
-    if np.median(shared) < 0.48:
+    if np.median(shared) < 0.48 and parts is None:
         return None
     ambiguity = float(clip(np.median(shared) * 1.15))
     components = extract(audio, cells, beats, cents, bass_source)
-    strokes, active = brush_scores(cells, components, onsets, combined)
+    reliable = None
+    if parts is not None:
+        reliable = np.max([[s.strength for s in view] for view in records], axis=0) > 0.18
+    strokes, active = brush_scores(cells, components, onsets, combined, reliable)
+    separation = 0.0
+    detector = None
     chord_signal = (
         0.32 * levels[1]
         + 0.27 * combined
@@ -130,10 +137,43 @@ def decode(audio, voices, total, beats, duration, meter, capo, cents, bass_sourc
         + 0.14 * components.fresh
         + 0.15 * attacks[1]
     )
-    shapes = accompaniment(chord_signal, components.bass, strokes, cells, beats, capo)
-    peers = corresponding(cells, components.shape + combined, beats, div, meter)
     melody = scale(0.5 * combined + 0.5 * levels[0])
     new = scale(0.5 * onsets + 0.5 * attacks[0])
+    if parts is not None:
+        from .overtones import resolve
+        from .tone_roles import classify as pitch_roles
+        from .tone_roles import personalize
+        from .transients import classify
+
+        separation, lead, brush, spectra = resolve(
+            parts, audio, records, cells, cents, shared, overlap
+        )
+        harmonic_lead = lead
+        if separation < 0.90:
+            detector = classify(cells, data, (lead + brush) / 2)
+            strokes = 0.38 * strokes + 0.62 * detector[0]
+            lead_role, brush_role = pitch_roles(audio, cells, cents, spectra)
+            lead_role, brush_role = personalize(
+                components, lead_role, brush_role, strokes, active, levels, attacks
+            )
+        # Interpolate continuously. With informative stems, grant each
+        # instrument its own attack clock and timbral fingerprint.
+        chord_signal = (1 - separation) * (0.70 * chord_signal + 0.30 * brush) + separation * (
+            0.20 * levels[1] + 0.10 * attacks[1] + 0.70 * brush
+        )
+        melody = (1 - separation) * (0.70 * melody + 0.30 * lead) + separation * (
+            0.18 * levels[0] + 0.82 * lead
+        )
+        new = (1 - separation) * new + separation * (0.15 * attacks[0] + 0.85 * lead)
+        if detector is not None:
+            alpha = 0.55 * (1 - separation)
+            chord_signal = (1 - alpha) * chord_signal + alpha * brush_role
+            melody = (1 - alpha) * melody + alpha * lead_role
+            new = (1 - alpha) * new + alpha * lead_role
+        measured = np.array([s.strength for s in records[1]])
+        strokes = (1 - separation) * strokes + separation * clip(measured * 1.13)
+    shapes = accompaniment(chord_signal, components.bass, strokes, cells, beats, capo)
+    peers = corresponding(cells, components.shape + combined, beats, div, meter)
     empty = [[] for _ in cells]
     local, _ = melody_profile(components, melody, new, shapes, strokes, active, empty)
     moving, repeated = melody_profile(components, melody, new, shapes, strokes, active, peers)
@@ -155,6 +195,9 @@ def decode(audio, voices, total, beats, duration, meter, capo, cents, bass_sourc
                 bass_energy[active]
             )
     bass = clip(0.78 + (bass_energy - 0.44) * 1.75 + phase_bias * 3.8)
+    if detector is not None:
+        fill = detector[2] / np.maximum(0.30, detector[0])
+        bass = clip(0.70 * bass + 0.30 * fill)
     harmonic = transfer(chord_signal, peers)
     timing = transfer(strokes, peers)
     passages = []
@@ -169,7 +212,14 @@ def decode(audio, voices, total, beats, duration, meter, capo, cents, bass_sourc
             near = repeated[j] if consensus else np.zeros(47)
             strength = max(x.strength, 0.8 * a.strength)
             strike = 0.70 * strength + 0.16 * components.fresh[j].max() + 0.14 * new[j].max()
+            strike = (1 - separation) * strike + separation * a.strength
+            if detector is not None:
+                strike *= 1 - 0.62 * (1 - separation) * (1 - detector[1, j])
             attack_margin = strike - 0.45 + 0.09 * near.max()
+            if detector is not None:
+                blend = (1 - separation) * 0.84 * strokes[j]
+                prior = 1.15 * (detector[1, j] - 0.50) + 0.30 * (strike - 0.68)
+                attack_margin = (1 - blend) * attack_margin + blend * prior
             fit = shapes[j][1]
             attrs = dict(
                 cell=j,
@@ -179,8 +229,17 @@ def decode(audio, voices, total, beats, duration, meter, capo, cents, bass_sourc
                 division=div,
                 brush=round(float(strokes[j]), 4),
             )
-            lrow = lead[j]
-            lead_choices = _voice_options(lrow, new[j], capo, ambiguity)
+            if detector is not None:
+                attrs["transient_scores"] = {
+                    name: round(float(value), 4)
+                    for name, value in zip(("brush", "lead", "full"), detector[:, j], strict=True)
+                }
+            lrow = (1 - 0.82 * separation) * lead[j] + 0.82 * separation * melody[j]
+            if detector is not None:
+                pick = 0.18 + 0.42 * (1 - strokes[j])
+                profile = (1 - pick) * lead_role[j] + pick * harmonic_lead[j]
+                lrow = (1 - alpha * 1.30) * lrow + alpha * 1.30 * profile
+            lead_choices = _voice_options(lrow, new[j], capo, max(ambiguity, separation))
             onset = a.time if a.strength >= 0.33 else x.time
             onset = np.clip(onset, c.start, c.stop)
             note = _emit(
@@ -206,7 +265,9 @@ def decode(audio, voices, total, beats, duration, meter, capo, cents, bass_sourc
             start = 0.65 * attacks[1, j] + 0.35 * onsets[j]
             chord_options = _brush_options(rrow, start, shapes[j], capo, bass[j], ambiguity)
             strum = _emit(
-                stroke_times(data, c),
+                int(np.clip(b.time, c.start, c.stop))
+                if separation > 0.50 and b.strength > 0.32
+                else stroke_times(data, c),
                 "rhythm",
                 chord_options,
                 margin,
@@ -227,5 +288,6 @@ def decode(audio, voices, total, beats, duration, meter, capo, cents, bass_sourc
         overlap=overlap,
         similarity=float(np.median(shared)),
         cells=len(cells),
+        separation=float(separation),
     )
     return passages[0], passages[1], report

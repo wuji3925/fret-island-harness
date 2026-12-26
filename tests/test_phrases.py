@@ -42,17 +42,25 @@ def test_no_repeats_and_silence_are_neutral():
     assert not split_level(np.zeros(8), np.zeros(8, bool)).any()
 
 
-def test_joint_render_is_replayable_and_keeps_live_picking(tmp_path):
+@pytest.mark.parametrize("decoder", ["phrases", "adaptive"])
+def test_joint_render_is_replayable_and_keeps_live_picking(tmp_path, decoder):
     paths, truth = exercise(tmp_path / "in", 17, 96, 3, 2, bars=8, capo=1)
     root = tmp_path / "take"
     score = calibrate(
-        paths["lead"], paths["rhythm"], root, guitar=paths["guitar"], bpm=96, meter=3, capo=1
+        paths["lead"],
+        paths["rhythm"],
+        root,
+        guitar=paths["guitar"],
+        bpm=96,
+        meter=3,
+        capo=1,
+        decoder=decoder,
     )
     assert evaluate(score, truth)["f1"] > 0.72
     assert state(root)[2] == score
     validate(score)
     report = load(root / "calibration.json")
-    assert report["views"]["decoder"] == "phrases"
+    assert report["views"]["decoder"] == decoder
     assert report["views"]["groove"]["division"] == 2
     assert max(np.diff(report["comparison"]["joint"]["loss"])) <= 1e-6
     assert min(e["ms"] for e in score["events"] if e["midi"]) > 400

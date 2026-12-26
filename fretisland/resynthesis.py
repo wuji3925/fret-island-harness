@@ -104,7 +104,22 @@ def listen(events, y, cents, rounds=4):
     return _solve(events, targets, options, rounds, 0.31)
 
 
-def _solve(events, targets, options, rounds, weight):
+def _path(targets, options, prior, tails, weight):
+    """Exact minimum of the chain energy for the finite set of proposals."""
+    total = prior[0] + weight * ((targets[0] - options[0]) ** 2).sum(1)
+    path = []
+    for i in range(1, len(options)):
+        residual = targets[i] - options[i] - tails[i] * options[i - 1][:, None]
+        table = total[:, None] + weight * (residual**2).sum(2)
+        path.append(table.argmin(0))
+        total = table.min(0) + prior[i]
+    best = [int(np.argmin(total))]
+    for parents in reversed(path):
+        best.append(parents[best[-1]])
+    return np.asarray(best[::-1])
+
+
+def _solve(events, targets, options, rounds, weight, exact=False):
     n = len(events)
     idx = np.array([e["choice"] for e in events], dtype=int)
     prior = [np.max(e["scores"]) - np.asarray(e["scores"]) for e in events]
@@ -130,6 +145,15 @@ def _solve(events, targets, options, rounds, weight):
         return error
 
     trace = {"loss": [loss()], "changes": []}
+    if exact:
+        best = _path(targets, options, prior, tails, weight)
+        count = int((best != idx).sum())
+        idx[:] = best
+        bodies[:] = np.stack([v[j] for v, j in zip(options, idx, strict=True)])
+        trace["changes"].append(count)
+        trace["loss"].append(loss())
+        trace["solver"] = "chain"
+        rounds = 0
     for step in range(rounds):
         count = 0
         for i in range(n) if step % 2 == 0 else reversed(range(n)):
@@ -149,7 +173,7 @@ def _solve(events, targets, options, rounds, weight):
     return trace
 
 
-def listen_scene(events, audio, cents, rounds=5):
+def listen_scene(events, audio, cents, rounds=5, *, exact=False):
     """Jointly compare both players at the same location in a shared scene.
 
     Each pair of proposals becomes one state. Render to the same spectrum and
@@ -189,7 +213,7 @@ def listen_scene(events, audio, cents, rounds=5):
         spectra.append(np.stack(bank))
         current = tuple(e["choice"] for e in group)
         blocks.append(dict(ms=at, choice=states.index(current), scores=prior))
-    trace = _solve(blocks, np.stack(observations), spectra, rounds, 0.25)
+    trace = _solve(blocks, np.stack(observations), spectra, rounds, 0.25, exact)
     for group, block, states in zip(grouped, blocks, possibilities, strict=True):
         chosen = states[block["choice"]]
         for lane, e in enumerate(group):
