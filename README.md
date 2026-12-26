@@ -47,7 +47,7 @@ fret pack runs/demo/take --uncertain
 - **有 HTTP 接口的模型**　`fret review` 支持 Chat Completions、Messages 和 generateContent 三种请求格式。图像、音频或文本可选，默认只连接本地服务。
 - **只有对话界面的模型**　把 `pack` 生成的提示词、频谱图和可选 WAV 交给模型，把 JSON 回复保存到本地。无需 SDK。
 
-[接入教程](docs/review.md) 包含命令、JSON 约束和可直接交给智能体的说明。模型建议只会暂存。先用 `fret check` 预览，再用 `fret apply` 采纳，使用 `fret undo` 撤回。复核机制会检查录音绑定、小节、事件、候选和实际弦品，无法保证听辨一定正确。
+[接入教程](docs/review.md) 包含命令、JSON 约束和可直接交给智能体的说明。模型建议只会暂存。先用 `fret check runs/demo/take answer.json --preview runs/preview` 生成独立试听页，再用 `fret apply` 采纳，使用 `fret undo` 撤回。复核机制会检查录音绑定、小节、事件、候选和实际弦品，无法保证听辨一定正确。
 
 ## 验证与限制
 

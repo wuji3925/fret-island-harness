@@ -5,7 +5,10 @@
 ```sh
 fret demo runs/trial
 fret eval runs/trial/take runs/trial/fixture/reference.json --tolerance 50
+fret check runs/trial/take answer.json --reference runs/trial/fixture/reference.json --preview runs/preview
 ```
+
+最后一条命令需要先[取得模型建议](review.md)。它会打印采纳前后的指标，并在新目录导出建议版，打开两个目录下的 `review.html` 即可对照试听。没有标注时可以省去 `--reference`。
 
 参考文件是 JSON 数组，每个音一条，字段为整数毫秒 `ms`、实音 `midi` 和轨道 `lane`（lead 或 rhythm）。和弦内每个音各一条。评测按声部和音高分组，在时间容差内按时间顺序一对一匹配，报告精确率、召回率、F1 和匹配音的绝对起音误差中位数。没有匹配时误差为 null。指标不评价指法、时值、演奏技巧或音色。
 
@@ -14,6 +17,7 @@ fret eval runs/trial/take runs/trial/fixture/reference.json --tolerance 50
 | 验证 | 观测 | 可以据此判断的内容 |
 | --- | --- | --- |
 | 双轨校准信号，基础分析 | 24 个参考音全部匹配，起音误差中位数 8 ms | 已知信号的回归行为 |
+| 47 个不同音高，乱序单音叠加白噪声 | 低、中噪声下各匹配 47 个，高噪声下额外误报 1 个 | 单音频域覆盖范围与噪声敏感性 |
 | 相同信号，加 GuITab 和 Kroma，CUDA | 24 个参考音全部匹配，中位数 3 ms | 本机权重与时间轴可以配合 |
 | 45 秒本地混音，Studio | 得到两条吉他练习轨和伴奏，三轨相加与 44.1 kHz 输入的最大采样误差约 3.7 × 10⁻⁸ | 分轨对齐与残差信号构造正常 |
 | SmolVLM-256M-Instruct 本地读图 | 首个测试和弦的最高分选择错误，分差约 0.10，示例规则放弃修改 | 小模型可接入，选择需要复核 |

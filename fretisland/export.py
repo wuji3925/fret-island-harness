@@ -149,11 +149,15 @@ def island(score, wave):
     )
 
 
-def export(folder, score):
+def export(folder, score, audio_folder=None):
     save(folder / "score.json", score)
     midi_file(score).save(str(folder / "take.mid"))
     mix = np.mean(
-        [sf.read(folder / (lane + ".wav"), dtype="float32")[0] for lane in score["sources"]], axis=0
+        [
+            sf.read((audio_folder or folder) / (lane + ".wav"), dtype="float32")[0]
+            for lane in score["sources"]
+        ],
+        axis=0,
     )
     mix = mix / max(0.01, float(abs(mix).max())) * 0.92
     wave = [round(float(abs(a).max()), 3) for a in np.array_split(mix, min(900, len(mix)))]

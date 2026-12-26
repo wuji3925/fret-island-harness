@@ -20,6 +20,7 @@ fret pack runs/demo/take --bar 1
 
 ```sh
 fret check runs/demo/take answer.json
+fret check runs/demo/take answer.json --preview runs/proposed --reference runs/demo/fixture/reference.json
 fret apply runs/demo/take answer.json
 fret undo runs/demo/take
 ```
@@ -50,7 +51,7 @@ fret review runs/demo/take --bar 1 --protocol chat --endpoint http://127.0.0.1:8
 | `messages` | `/v1/messages` | text、image | x-api-key |
 | `generate` | `/v1beta/models/MODEL:generateContent` | text、image、audio、both | x-goog-api-key |
 
-`generate` 使用 URL 中的模型标识。各服务实际支持的模态以所选模型为准。接口需要密钥时通过环境变量 `FRET_API_KEY` 提供，调用前确认目标地址。本地请求也会携带已设置的密钥。远程需使用 HTTPS 并显式添加 `--allow-remote`。所有模式都发送候选表和时间，只有 audio 或 both 模式会发送短音频。不会发送整首文件、原始路径或标签。重定向会被拒绝。
+`generate` 使用 URL 中的模型标识。各服务实际支持的模态以所选模型为准。接口需要密钥时通过环境变量 `FRET_API_KEY` 提供，调用前确认目标地址。本地请求也会携带已设置的密钥。远程需使用 HTTPS 并显式添加 `--allow-remote`。所有模式都发送候选表和时间，只有 audio 或 both 模式会发送短音频。请求按小节生成，批量选择时可能覆盖整段录音。不会发送原始路径或标签。重定向会被拒绝。
 
 ## 4　小型本地视觉模型
 

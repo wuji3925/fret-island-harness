@@ -145,3 +145,28 @@ def test_irregular_beats_midi(run):
         )
         <= 1
     )
+
+
+@pytest.mark.parametrize("noise", [0.001, 0.005, 0.02])
+def test_shuffled_range_with_noise(noise):
+    rng = np.random.default_rng(1997)
+    pitches = rng.permutation(np.arange(40, 87))
+    y = rng.normal(0, noise, len(pitches) * SR // 3 + SR // 2).astype("f")
+    reference = []
+    for j, m in enumerate(pitches):
+        t = np.arange(int(0.25 * SR)) / SR
+        ms = round(j * 1000 / 3) + 90
+        i = round(ms * SR / 1000)
+        reference.append(dict(ms=ms, midi=int(m), lane="lead"))
+        f = 440 * 2 ** ((m - 69) / 12)
+        v = sum(
+            a * np.sin(2 * np.pi * k * f * t + rng.random())
+            for k, a in enumerate([0, 1, 0.48, 0.33, 0.15, 0.12, 0.08])
+            if k * f < 10000
+        )
+        y[i : i + len(t)] += rng.uniform(0.06, 0.27) * v * np.exp(-10 * t) * (1 - np.exp(-650 * t))
+    events, _, _ = analyze(y, "lead", polyphony=1)
+    for e in events:
+        e["midi"] = e["choices"]["A"]
+    report = evaluate(dict(events=events, sources=["lead"]), reference)
+    assert report["f1"] >= 0.95 and report["median_abs_ms"] <= 10

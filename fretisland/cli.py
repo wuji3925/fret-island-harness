@@ -85,9 +85,15 @@ def parser():
     ]:
         cmd = command(key, desc)
         cmd.add_argument("patches", type=Path, nargs="+")
-        cmd.add_argument(
-            "--allow-removal", action="store_true", help="Permit suppressing an attack"
-        )
+        if key == "apply":
+            cmd.add_argument(
+                "--allow-removal", action="store_true", help="Permit suppressing an attack"
+            )
+        else:
+            cmd.add_argument("--reference", type=Path, help="Score both versions against labels")
+            cmd.add_argument(
+                "--preview", type=Path, help="Export the proposed score in a fresh folder"
+            )
     command("undo", "Revert the last accepted proposal")
     command("export", "Regenerate the player and score files")
     metric = command("eval", "Compare to labeled attacks")
@@ -195,19 +201,33 @@ def run(args):
             print(path)
         return
     if cmd in {"apply", "check"}:
+        baseline = score
         for path in args.patches:
             patch = load(path)
             after = accept(session, history, patch)
             for before, new in zip(score["events"], after["events"], strict=False):
                 if new["pick"] != before["pick"]:
                     print(new["id"], before["midi"], "->", new["midi"])
-                    if not new["midi"] and not args.allow_removal and cmd == "apply":
+                    if not new["midi"] and cmd == "apply" and not args.allow_removal:
                         raise ValueError("Suppression requires --allow-removal after listening")
             if patch["edits"]:
                 history.append(patch)
             score = after
         if cmd == "check":
-            print("Validated. No files changed.")
+            if args.reference:
+                labels = load(args.reference)
+                print(
+                    canonical(
+                        {"before": evaluate(baseline, labels), "proposal": evaluate(score, labels)}
+                    )
+                )
+            if args.preview:
+                args.preview.mkdir(parents=True, exist_ok=False)
+                warning = export(args.preview, score, audio_folder=folder)
+                if warning:
+                    print("Skipped island.json:", warning, file=sys.stderr)
+                print(args.preview / "review.html")
+            print("Validated. Original run unchanged.")
             return
         save(folder / "history.json", history)
     if cmd == "undo":

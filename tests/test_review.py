@@ -168,3 +168,20 @@ def test_local_server_protocols(take, protocol, monkeypatch):
     assert any("test-only" in v for v in headers.values())
     assert not (take / "history.json").exists()
     assert load(next((take / "proposals").glob("*.json"))) == proposal
+
+
+def test_preview_and_label_comparison(take, tmp_path, capsys):
+    path = tmp_path / "proposed.json"
+    preview = tmp_path / "preview"
+    save(path, patch(take))
+    original = state(take)[2]
+    command(
+        "check", take, path, "--preview", preview, "--reference", tmp_path / "in/reference.json"
+    )
+    output = capsys.readouterr().out
+    assert '"before":' in output and '"proposal":' in output
+    assert (preview / "review.html").is_file()
+    assert load(preview / "score.json") != original
+    assert state(take)[2] == original and not (take / "history.json").exists()
+    with pytest.raises(FileExistsError):
+        command("check", take, path, "--preview", preview)
