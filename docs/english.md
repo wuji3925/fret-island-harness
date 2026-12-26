@@ -44,4 +44,6 @@ Use `fret triage runs/take --top 12` to see priority bars and player links. The 
 
 From a source checkout, run `python -m examples.benchmark runs/synthetic --expanded` to reproduce the exercise-only comparison. Each algorithm receives the same timing and capo. Real recordings can be substantially harder. External model weights and private music are excluded from this repository.
 
-[Refinement](refinement.md) · [Detailed review guide](review.md) · [Evaluation](evaluation.md) · [Code license](../LICENSE)
+For overlapping guitar parts, try `--refine --decoder context`. A small, pitch-shared network uses harmonic changes at two time scales and neighbouring attacks. NumPy runs the included coefficients. To compare it with `strings`, run `python -m examples.benchmark_context runs/comparison.json` in a checkout with an existing `runs/` folder. On 48 held-out synthesized exercises, the mean lane-aware note F1 within 50 ms rose from 89.94% to 95.37%. The tests use known timing and capo, with no external separator or multimodal review.
+
+[Refinement](refinement.md) · [Context decoder](context.md) · [Detailed review guide](review.md) · [Evaluation](evaluation.md) · [Code license](../LICENSE)

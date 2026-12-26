@@ -31,6 +31,7 @@ fret pack runs/demo/take --uncertain
 | 已对齐的两条分轨 | `fret analyze lead.wav runs/duo --rhythm rhythm.wav --beats beats.json` |
 | 完整混音 | [准备五个权重](docs/models.md) 后运行 `fret studio mix.flac runs/band --models models` |
 | 双吉他精修 | `fret studio mix.flac runs/refined --models models --refine --device cuda` |
+| 两把吉他频繁同时起音 | `fret studio mix.flac runs/context --models models --refine --decoder context --device cuda` |
 
 `analyze` 直接将结果写进指定目录。`studio` 在该目录下生成 `stems/` 和 `take/`，后续复核针对 `take/`。使用空输出目录以保留已有记录。基础分析更适合清晰吉他录音，直接分析乐队混音时，人声和鼓容易造成误检。
 
@@ -44,6 +45,8 @@ fret pack runs/demo/take --uncertain
 | `calibration.json`、`resynthesis.wav` | 精修模式下的证据与合成回听，左声道主音、右声道节奏 |
 
 ## 精修两把吉他
+
+如果两路里经常能听见同一次扫弦，可以试试 [上下文模式](docs/context.md)。它结合相邻起音和两种时间窗的谐波变化，分别估计拨弦与扫弦。小型网络的推理仅需基础依赖，预置权重只用程序生成的练习训练。完整混音的前置分轨仍使用独立的外部模型。
 
 `--refine` 会判断两轨串音程度，找漏掉的起音，比较相似乐句，最后合成试听并联合选择两轨候选。默认的 `strings` 模式把按弦形状和实际拨到的弦分开判断，能在同一和弦内提出不同范围的轻扫。若没有 GPU 和分轨权重，可直接用上面生成的练习验证流程。
 

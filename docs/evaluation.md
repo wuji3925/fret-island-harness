@@ -44,6 +44,8 @@ fret audit runs/reviewed labels.json runs/stats --against runs/original --cuts b
 
 ## 合成练习复测
 
+下表对照最初四种精修模式。第五种模式 `context` 使用独立的训练、开发和留出样本，另见[上下文模式测试与复现](context.md)。
+
 在源码仓库根目录安装 `python -m pip install -e .`。下列命令分别复现两次使用不同随机种子的对照。输出目录必须是新的。可以追加 `--workers 2`，每个进程都会占用内存。
 
 ```sh
