@@ -75,7 +75,7 @@ def align(beats, downbeats, duration, meter):
     return [round(t) for t in grid]
 
 
-def transcribe(source, folder, models, capo=0, meter=4, bpm=None, device="cpu"):
+def transcribe(source, folder, models, capo=0, meter=4, bpm=None, device="cpu", *, refine=False):
     if folder.exists() and any(folder.iterdir()):
         raise ValueError("Choose an empty output folder")
     if not 0 <= capo <= 12 or not 2 <= meter <= 6 or (bpm is not None and not 30 <= bpm <= 300):
@@ -94,6 +94,23 @@ def transcribe(source, folder, models, capo=0, meter=4, bpm=None, device="cpu"):
         del tracker
     stems = folder / "stems"
     separate(source, stems, weights["mega"], weights["parts"], device)
+    if refine:
+        from .calibration import calibrate
+
+        return calibrate(
+            stems / "lead.wav",
+            stems / "rhythm.wav",
+            folder / "take",
+            guitar=stems / "guitar.wav",
+            capo=capo,
+            meter=meter,
+            bpm=bpm,
+            beats=beats,
+            automatic=bpm is None,
+            model=weights["tab"],
+            onsets=weights["notes"],
+            device=device,
+        )
     return start(
         stems / "lead.wav",
         folder / "take",

@@ -56,6 +56,12 @@ def parser():
     analysis.add_argument("--device", choices=["cpu", "cuda"], default="cpu")
     analysis.add_argument("--capo", type=int, default=0)
     analysis.add_argument("--meter", type=int, default=4, help="Quarter beats per measure")
+    for entry in (studio, analysis):
+        entry.add_argument(
+            "--refine",
+            action="store_true",
+            help="Joint two-player analysis, phrase matching and render feedback",
+        )
     group = analysis.add_mutually_exclusive_group()
     group.add_argument("--bpm", type=float)
     group.add_argument("--beats", type=Path, help="JSON beat boundaries in integer ms")
@@ -127,7 +133,14 @@ def run(args):
         from .studio import transcribe
 
         score = transcribe(
-            args.audio, folder, args.models, args.capo, args.meter, args.bpm, args.device
+            args.audio,
+            folder,
+            args.models,
+            args.capo,
+            args.meter,
+            args.bpm,
+            args.device,
+            refine=args.refine,
         )
         describe(folder / "take", score)
         return
@@ -153,6 +166,25 @@ def run(args):
         print(canonical(evaluate(score, load(inputs / "reference.json"))))
         return
     if cmd == "analyze":
+        if args.refine:
+            from .calibration import calibrate
+
+            if args.mono:
+                raise ValueError("--refine is a two-player mode, incompatible with --mono")
+            score = calibrate(
+                args.audio,
+                args.rhythm,
+                folder,
+                capo=args.capo,
+                bpm=args.bpm,
+                beats=load(args.beats) if args.beats else None,
+                meter=args.meter,
+                model=args.model,
+                onsets=args.onsets,
+                device=args.device,
+            )
+            describe(folder, score)
+            return
         score = start(
             args.audio,
             folder,

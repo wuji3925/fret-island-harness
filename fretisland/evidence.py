@@ -16,7 +16,10 @@ GUIDE = """Review guitar transcription from this local recording. The image show
 Harmonics are not necessarily independent notes. MIDI is sounding pitch. Times are absolute ms.
 Only return a single JSON object with exactly binding, bar and edits. Copy binding and bar.
 An edit is {"id":"event identifier","pick":"one supplied choice letter"}. A is the baseline,
-X suppresses a likely false onset when offered. Pick only from each event's choices and only
+If A is empty, B or C can restore a locally supported missed attack. X suppresses a likely
+false onset when offered. When available, calibration.loss compares resynthesized hypotheses
+(lower residual is better); peer_beats are zero-based analogue beats, not ground truth.
+Pick only from each event's choices and only
 where editable=true. Use [] for edits if unsure. Do not invent events or advance the clock."""
 
 
@@ -36,6 +39,7 @@ def packet(folder, session, score, bar):
             editable=e["uncertain"],
             choices=e["choices"],
             strength=e["ranked"],
+            **({"calibration": e["calibration"]} if "calibration" in e else {}),
         )
         for e in score["events"]
         if e["bar"] == bar

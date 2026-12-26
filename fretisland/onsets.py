@@ -118,11 +118,15 @@ class Notes:
             raise ValueError("Non-finite Kroma output")
         return pred
 
-    def evidence(self, y, cents, acoustic, flux):
+    def roll(self, y, cents):
+        """Aligned MIDI 40..86 onset, frame, release and velocity estimates."""
         ratio = 2 ** (cents / 1200)
         x = soxr.resample(y, SR, 16000 * ratio)
         estimate = self.predict(x * min(12, 0.84 / max(0.002, float(abs(x).max()))))[:, 5:52]
-        rate = 100 * ratio
+        return estimate, 100 * ratio
+
+    def evidence(self, y, cents, acoustic, flux):
+        estimate, rate = self.roll(y, cents)
         on = estimate[:, :, 0]
         frame = estimate[:, :, 1]
         peaks = on.max(1)
