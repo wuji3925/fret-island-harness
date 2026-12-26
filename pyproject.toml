@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "fret-island-harness"
-version = "0.8.0"
+version = "0.8.1"
 description = "Local guitar transcription and bounded multimodal review"
 requires-python = ">=3.10"
 license = {text = "MIT"}

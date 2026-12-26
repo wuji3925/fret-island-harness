@@ -42,15 +42,11 @@ def improves_fit(event, winner):
     return loss[winner] < loss[event["pick"]]
 
 
-def combine(take, destination, reviews, *, lower_loss=False):
-    """Make a fresh, replayable take. Missing proposals count as abstentions."""
-    take, destination = Path(take), Path(destination)
-    if destination.exists():
-        raise ValueError("Choose a new output path")
+def decide(session, history, score, reviews, *, lower_loss=False):
+    """Vote on a frozen score. Missing proposals count as abstentions."""
     groups = [Path(r) for r in reviews]
     if not groups or len(set(p.resolve() for p in groups)) != len(groups):
         raise ValueError("Supply distinct reviewer paths")
-    session, history, score = state(take)
     if lower_loss and history:
         raise ValueError("Evaluate local fit on the original refined take before further edits")
     if lower_loss and not score["detector"].startswith("joint+"):
@@ -99,7 +95,17 @@ def combine(take, destination, reviews, *, lower_loss=False):
             ] += 1
         edits[e["bar"]].append({"id": e["id"], "pick": winner})
     appended = [dict(bar=b, binding=tokens[str(b)], edits=edits[b]) for b in sorted(edits)]
-    derived = materialize(session, history + appended)
+    return history + appended, tally, dict(votes)
+
+
+def combine(take, destination, reviews, *, lower_loss=False):
+    """Make a fresh, replayable take."""
+    take, destination = Path(take), Path(destination)
+    if destination.exists():
+        raise ValueError("Choose a new output path")
+    session, history, score = state(take)
+    merged, tally, votes = decide(session, history, score, reviews, lower_loss=lower_loss)
+    derived = materialize(session, merged)
     destination.parent.mkdir(exist_ok=True, parents=True)
     with TemporaryDirectory(dir=destination.parent) as scratch:
         stage = Path(scratch) / "take"
@@ -109,12 +115,12 @@ def combine(take, destination, reviews, *, lower_loss=False):
         for name in ("session.json", "calibration.json"):
             if (take / name).is_file():
                 shutil.copyfile(take / name, stage / name)
-        save(stage / "history.json", history + appended)
+        save(stage / "history.json", merged)
         if state(stage)[2] != derived:
             raise ValueError("Replayed output does not match the vote")
         warning = export(stage, derived)
         if warning:
             tally["island_warning"] = warning
-        save(stage / "votes.json", dict(summary=tally, counts=dict(votes)))
+        save(stage / "votes.json", dict(summary=tally, counts=votes))
         stage.rename(destination)
     return tally

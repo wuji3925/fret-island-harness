@@ -66,6 +66,8 @@ fret audit runs/paired runs/demo/fixture/reference.json runs/report --against ru
 
 ## 让其他模型复核
 
+用 [多模型盲测命令](docs/experiment.md) 一次运行多位评审，封存初稿、单模型和多数表决结果，再用独立命令逐小节对照参考谱。支持断点续跑、外部答卷、原顺序对照和一键导出试听页。
+
 - **能调用工具的模型**　安装 `python -m pip install ".[mcp]"`，在客户端注册 [stdio 配置](examples/mcp.json)。调用 `overview`、`inspect_bar`、`propose` 即可。默认提供 JSON 和图像，可选音频。
 - **有 HTTP 接口的模型**　`fret review` 支持 Chat Completions、Messages 和 generateContent 三种请求格式。图像、音频或文本可选，默认只连接本地服务。
 - **只有对话界面的模型**　把 `pack` 生成的提示词、频谱图和可选 WAV 交给模型，把 JSON 回复保存到本地。无需 SDK。
