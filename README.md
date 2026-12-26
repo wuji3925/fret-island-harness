@@ -33,6 +33,7 @@ fret pack runs/demo/take --uncertain
 | 双吉他精修 | `fret studio mix.flac runs/refined --models models --refine --device cuda` |
 | 两把吉他频繁同时起音 | `fret studio mix.flac runs/context --models models --refine --decoder context --device cuda` |
 | 失真较重或希望保留独立分轨 | `fret studio mix.flac runs/timbre --models models --refine --decoder timbre --device cuda` |
+| 主音与扫弦的泛音容易混淆 | `fret studio mix.flac runs/intervals --models models --refine --decoder intervals --device cuda` |
 
 `analyze` 直接将结果写进指定目录。`studio` 在该目录下生成 `stems/` 和 `take/`，后续复核针对 `take/`。使用空输出目录以保留已有记录。基础分析更适合清晰吉他录音，直接分析乐队混音时，人声和鼓容易造成误检。
 
@@ -46,6 +47,8 @@ fret pack runs/demo/take --uncertain
 | `calibration.json`、`resynthesis.wav` | 精修模式下的证据与合成回听，左声道主音、右声道节奏 |
 
 ## 精修两把吉他
+
+双吉他混在一起时，建议先试 [音程模式](docs/intervals.md)。它在每个候选音附近寻找谐波关系，从本次录音中估计常见音色，再判断哪些音真正起音。在同一批 48 段合成留出练习里，音符 F1 均值从 `timbre` 的 91.89% 提高到 93.59%，也有 5 段降低。实际混音还受分轨和跟拍质量影响。
 
 如果两路里经常能听见同一次扫弦，可以试试 [上下文模式](docs/context.md)。它结合相邻起音和两种时间窗的谐波变化，分别估计拨弦与扫弦。小型网络的推理仅需基础依赖，预置权重只用程序生成的练习训练。完整混音的前置分轨仍使用独立的外部模型。
 

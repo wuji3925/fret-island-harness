@@ -50,4 +50,6 @@ Try `--refine --decoder timbre` for weak fundamentals or independent stems with 
 
 The [note-level review experiment](probes.md) asks one evidence question per disputed pitch. It compares direct answers, frozen-model readouts trained on synthetic exercises, and purely acoustic controls. Evaluate the resulting takes after sealing them all.
 
+For dense parts, `--refine --decoder intervals` checks relative pitch relationships and estimates timbre profiles inside each recording. A [separate comparison](intervals.md) on 48 generated exercises yielded 93.59% mean note F1, compared with 91.89% for `timbre`. Run `python -m examples.benchmark_intervals runs/intervals.json` to reproduce all 48 exercises, 32 mono variants and eight clean-stem variants.
+
 [Refinement](refinement.md) · [Context decoder](context.md) · [Detailed review guide](review.md) · [Evaluation](evaluation.md) · [Code license](../LICENSE)
