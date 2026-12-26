@@ -180,9 +180,9 @@ def calibrate(
         raise ValueError("Invalid capo or meter")
     if not rhythm:
         raise ValueError("Refinement requires two guitar views. Use --rhythm or studio.")
-    if decoder not in ("strings", "adaptive", "phrases", "local"):
-        raise ValueError("Choose the strings, adaptive, phrases or local decoder")
-    adaptive = decoder in ("adaptive", "strings")
+    if decoder not in ("context", "strings", "adaptive", "phrases", "local"):
+        raise ValueError("Choose the context, strings, adaptive, phrases or local decoder")
+    adaptive = decoder in ("adaptive", "strings", "context")
     pair = [read(lead), read(rhythm)]
     size = max(map(len, pair))
     pair = [_same_size(y, size) for y in pair]
@@ -223,7 +223,8 @@ def calibrate(
             cents,
             read(mix) if mix else None,
             parts=pair if adaptive else None,
-            contact=decoder == "strings",
+            contact=decoder in ("strings", "context"),
+            contextual=decoder == "context",
         )
     if structured is None:
         bare = [[] for _ in beats[:-1]]

@@ -117,6 +117,7 @@ def decode(
     bass_source=None,
     parts=None,
     contact=False,
+    contextual=False,
 ):
     """Return None rather than forcing a beat model on free or independent parts."""
     groove, cells, data = subdivision_report(audio, beats, duration)
@@ -186,6 +187,18 @@ def decode(
             new = (1 - alpha) * new + alpha * lead_role
         measured = np.array([s.strength for s in records[1]])
         strokes = (1 - separation) * strokes + separation * clip(measured * 1.13)
+    amount = 0.0
+    if contextual and contact:
+        from .context import infer, options
+
+        # Give individual tracks more weight when their attacks are independent,
+        # while retaining timing and chord evidence from the joint scene.
+        amount = 0.95 * (1 - 0.50 * separation)
+        lead_cond, strum_prob, strikes = infer(audio, cells, data, cents, spectra)
+        conditional = clip(strum_prob / np.maximum(strikes[:, 1:2], 0.34))
+        strokes = (1 - amount) * strokes + amount * strikes[:, 1]
+        amount_shape = 0.66 * amount
+        chord_signal = (1 - amount_shape) * chord_signal + amount_shape * np.sqrt(strum_prob)
     shapes = accompaniment(chord_signal, components.bass, strokes, cells, beats, capo)
     contacts = None
     if contact:
@@ -263,6 +276,13 @@ def decode(
                 pick = 0.18 + 0.42 * (1 - strokes[j])
                 profile = (1 - pick) * lead_role[j] + pick * harmonic_lead[j]
                 lrow = (1 - alpha * 1.30) * lrow + alpha * 1.30 * profile
+            if amount > 0:
+                activity = float(strikes[j, 0])
+                lrow = (1 - amount) * lrow + amount * np.sqrt(lead_cond[j])
+                if consensus:
+                    lrow += 0.12 * amount * near * clip(lrow / 0.24)
+                attack_margin = (1 - amount) * attack_margin + amount * (activity - 0.47)
+                attrs["context_attack"] = round(activity, 4)
             lead_choices = _voice_options(lrow, new[j], capo, max(ambiguity, separation))
             onset = a.time if a.strength >= 0.33 else x.time
             onset = np.clip(onset, c.start, c.stop)
@@ -292,6 +312,11 @@ def decode(
                 chord_options = revise(chord_options, shapes[j], contacts[j], start, rrow)
                 attrs["grip"] = list(shapes[j][0])
                 attrs["string_support"] = np.round(contacts[j], 4).tolist()
+            if amount > 0:
+                chord_options = options(chord_options, conditional[j], capo, amount)
+                margin += amount * 0.10
+                attrs["context_attack"] = round(float(strikes[j, 1]), 4)
+                attrs["context_strings"] = _rank(strum_prob[j], capo)
             strum = _emit(
                 int(np.clip(b.time, c.start, c.stop))
                 if separation > 0.50 and b.strength > 0.32
@@ -318,4 +343,6 @@ def decode(
         cells=len(cells),
         separation=float(separation),
     )
+    if contextual:
+        report["context_weight"] = float(amount)
     return passages[0], passages[1], report
