@@ -15,6 +15,7 @@ from scipy.signal import lfilter
 from scipy.special import expit
 
 from examples.layers import exercise
+from examples.room import exercise as room_exercise
 from examples.strings import generate
 from fretisland.audio import SR, tuning
 from fretisland.overtones import comb, measure
@@ -25,15 +26,19 @@ from fretisland.tone_roles import describe as describe_tones
 from fretisland.transients import describe
 
 
-def sample(index, tones=False):
-    rng = np.random.default_rng(19820 + index)
-    seed = int(rng.integers(100000, 10000000))
+def sample(index, tones=False, diverse=False):
+    rng = np.random.default_rng((71420 if diverse else 19820) + index)
+    seed = int(rng.integers(100000, 10000000)) + (20000000 if diverse else 0)
     meter = int(rng.integers(3, 6))
     div = 2 if rng.random() < 0.75 else 3
     capo = int(rng.integers(0, 6))
     with TemporaryDirectory() as temp:
         base = Path(temp) / "signal"
-        if index % 2:
+        if diverse and index % 4 >= 2:
+            bpm = int(rng.integers(78, 150))
+            labels = room_exercise(base, seed, bpm, meter, capo, bars=9)
+            beats = [round(i * 60000 / bpm) for i in range(meter * 10 + 1)]
+        elif index % 2:
             generate(base, seed, meter, div, capo, bars=9)
             beats = load(base / "beats.json")
             labels = load(base / "reference.json")
@@ -115,13 +120,20 @@ def main():
     parser.add_argument("--workers", type=int, default=2)
     parser.add_argument("--cases", type=int, default=96)
     parser.add_argument("--tones", action="store_true")
+    parser.add_argument(
+        "--diverse",
+        action="store_true",
+        help="Include partial strokes, bass leakage and cabinet effects",
+    )
     args = parser.parse_args()
     if args.output.exists():
         parser.error("Choose a new output file")
     samples = []
     with ProcessPoolExecutor(max_workers=args.workers) as executor:
         for i, batch in enumerate(
-            executor.map(sample, range(args.cases), [args.tones] * args.cases)
+            executor.map(
+                sample, range(args.cases), [args.tones] * args.cases, [args.diverse] * args.cases
+            )
         ):
             if batch is not None:
                 samples.append(batch)

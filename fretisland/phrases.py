@@ -105,7 +105,19 @@ def _profiles(voices, total, cells):
     )
 
 
-def decode(audio, voices, total, beats, duration, meter, capo, cents, bass_source=None, parts=None):
+def decode(
+    audio,
+    voices,
+    total,
+    beats,
+    duration,
+    meter,
+    capo,
+    cents,
+    bass_source=None,
+    parts=None,
+    contact=False,
+):
     """Return None rather than forcing a beat model on free or independent parts."""
     groove, cells, data = subdivision_report(audio, beats, duration)
     if groove is None:
@@ -125,6 +137,8 @@ def decode(audio, voices, total, beats, duration, meter, capo, cents, bass_sourc
     ambiguity = float(clip(np.median(shared) * 1.15))
     components = extract(audio, cells, beats, cents, bass_source)
     reliable = None
+    if contact and parts is None:
+        raise ValueError("String analysis requires two listening perspectives")
     if parts is not None:
         reliable = np.max([[s.strength for s in view] for view in records], axis=0) > 0.18
     strokes, active = brush_scores(cells, components, onsets, combined, reliable)
@@ -150,9 +164,9 @@ def decode(audio, voices, total, beats, duration, meter, capo, cents, bass_sourc
         )
         harmonic_lead = lead
         if separation < 0.90:
-            detector = classify(cells, data, (lead + brush) / 2)
+            detector = classify(cells, data, (lead + brush) / 2, diverse=contact)
             strokes = 0.38 * strokes + 0.62 * detector[0]
-            lead_role, brush_role = pitch_roles(audio, cells, cents, spectra)
+            lead_role, brush_role = pitch_roles(audio, cells, cents, spectra, diverse=contact)
             lead_role, brush_role = personalize(
                 components, lead_role, brush_role, strokes, active, levels, attacks
             )
@@ -173,6 +187,16 @@ def decode(audio, voices, total, beats, duration, meter, capo, cents, bass_sourc
         measured = np.array([s.strength for s in records[1]])
         strokes = (1 - separation) * strokes + separation * clip(measured * 1.13)
     shapes = accompaniment(chord_signal, components.bass, strokes, cells, beats, capo)
+    contacts = None
+    if contact:
+        from .contact import probabilities, revise
+        from .overtones import comb
+
+        if spectra is None:
+            times = np.array([c.time for c in cells])
+            width = int(np.clip(np.median(np.diff(times)) * 0.76, 95, 182))
+            spectra = comb(audio, times, width, cents)
+        contacts = probabilities([s for s, _ in shapes], spectra, cells)
     peers = corresponding(cells, components.shape + combined, beats, div, meter)
     empty = [[] for _ in cells]
     local, _ = melody_profile(components, melody, new, shapes, strokes, active, empty)
@@ -264,6 +288,10 @@ def decode(audio, voices, total, beats, duration, meter, capo, cents, bass_sourc
             rrow = chord_signal[j] + 0.17 * repeats * clip(chord_signal[j] / 0.25)
             start = 0.65 * attacks[1, j] + 0.35 * onsets[j]
             chord_options = _brush_options(rrow, start, shapes[j], capo, bass[j], ambiguity)
+            if contacts is not None:
+                chord_options = revise(chord_options, shapes[j], contacts[j], start, rrow)
+                attrs["grip"] = list(shapes[j][0])
+                attrs["string_support"] = np.round(contacts[j], 4).tolist()
             strum = _emit(
                 int(np.clip(b.time, c.start, c.stop))
                 if separation > 0.50 and b.strength > 0.32

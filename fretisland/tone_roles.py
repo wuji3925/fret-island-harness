@@ -64,21 +64,27 @@ def describe(post, growth):
     return list(grid), np.stack(list(grid.values()), axis=-1)
 
 
-@lru_cache(maxsize=1)
-def coefficients():
-    return load(Path(__file__).with_name("tone_roles.json"))
+@lru_cache(maxsize=2)
+def coefficients(diverse=False):
+    return load(Path(__file__).with_name("overlap.json" if diverse else "tone_roles.json"))
 
 
-def classify(audio, cells, cents, spectra=None):
+def classify(audio, cells, cents, spectra=None, *, diverse=False):
     if spectra is None:
         t = np.array([c.time for c in cells])
         width = int(np.clip(np.median(np.diff(t)) * 0.76, 95, 182))
         spectra = comb(audio, t, width, cents)
     names, data = describe(*spectra)
-    params = coefficients()
-    if params["features"] != names:
-        raise ValueError("Incompatible harmonic descriptor")
-    raw = expit(data @ np.asarray(params["weights"]) + np.asarray(params["intercept"]))
+
+    def predict(params):
+        if params["features"] != names:
+            raise ValueError("Incompatible harmonic descriptor")
+        return data @ np.asarray(params["weights"]) + np.asarray(params["intercept"])
+
+    logits = predict(coefficients())
+    if diverse:
+        logits = 0.35 * logits + 0.65 * predict(coefficients(True))
+    raw = expit(logits)
     support = clip(data[:, :, 0] * 3.5)
     return [scale(np.sqrt(y) * support, 0.28) for y in np.moveaxis(raw, -1, 0)]
 

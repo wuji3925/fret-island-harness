@@ -59,5 +59,5 @@ def test_solving_damped_bright_strings(tmp_path, shared):
     result = calibrate(*pair, out, guitar=guitar, beats=load(d / "beats.json"), meter=3, capo=2)
     assert state(out)[2] == result
     validate(result)
-    assert load(out / "calibration.json")["views"]["decoder"] == "adaptive"
+    assert load(out / "calibration.json")["views"]["decoder"] == "strings"
     assert evaluate(result, load(d / "reference.json"))["f1"] > (0.61 if shared else 0.75)

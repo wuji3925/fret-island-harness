@@ -7,6 +7,7 @@ from pathlib import Path
 import numpy as np
 
 from examples.layers import exercise
+from examples.room import exercise as room
 from examples.strings import generate
 from fretisland.calibration import calibrate
 from fretisland.metrics import evaluate
@@ -29,10 +30,36 @@ STRINGS = [
     (70289, 4, 2, 0),
 ]
 DECODERS = ["local", "phrases", "adaptive"]
+EXPANDED = {
+    "additive": [
+        (8441, 117, 4, 2, 2),
+        (8219, 111, 5, 3, 3),
+        (18753, 83, 3, 2, 1),
+        (24571, 139, 4, 2, 4),
+        (18451, 126, 3, 3, 0),
+        (10663, 92, 4, 2, 0),
+    ],
+    "strings": [
+        (70413, 3, 3, 0),
+        (70067, 4, 2, 3),
+        (38453, 5, 2, 4),
+        (41531, 3, 2, 1),
+        (13963, 4, 3, 2),
+        (76081, 4, 2, 0),
+    ],
+    "room": [
+        (61169, 80, 3, 1),
+        (90813, 137, 4, 3),
+        (78707, 107, 4, 0),
+        (96577, 111, 5, 4),
+        (90629, 145, 4, 1),
+        (73629, 97, 3, 2),
+    ],
+}
 
 
 def run(job):
-    folder, kind, spec = job
+    folder, kind, spec, modes = job
     folder = folder / kind / str(spec[0])
     data = folder / "input"
     guitar = data / "guitar.wav"
@@ -41,6 +68,11 @@ def run(job):
         exercise(data, seed, bpm, meter, div, capo=capo)
         labels = data / "labels.json"
         timing = {"bpm": bpm}
+    elif kind == "room":
+        seed, bpm, meter, capo = spec
+        room(data, *spec)
+        labels = data / "reference.json"
+        timing = {"bpm": bpm, "mix": data / "mix.wav"}
     else:
         seed, meter, div, capo = spec
         generate(data, seed, meter, div, capo)
@@ -48,7 +80,7 @@ def run(job):
         timing = {"beats": load(data / "beats.json")}
     pair = (guitar, guitar) if kind == "shared" else (data / "lead.wav", data / "rhythm.wav")
     estimates = {}
-    for mode in DECODERS:
+    for mode in modes:
         estimates[mode] = calibrate(
             *pair, folder / mode, guitar=guitar, meter=meter, capo=capo, decoder=mode, **timing
         )
@@ -67,16 +99,18 @@ def run(job):
 
 
 def summary(results):
-    for group in ("additive", "strings", "main", "shared"):
+    for group in ("additive", "strings", "room", "main", "shared"):
         chosen = [
             r for key, _, r in results if ((key != "shared") if group == "main" else (key == group))
         ]
+        if not chosen:
+            continue
         print(group, len(chosen), "recordings")
-        for mode in DECODERS:
+        for mode in chosen[0]:
             print(
                 mode,
                 {
-                    lane: round(100 * np.mean([r[mode][lane]["f1"] for r in chosen]), 2)
+                    lane: round(100 * float(np.mean([r[mode][lane]["f1"] for r in chosen])), 2)
                     for lane in ("all", "lead", "rhythm")
                 },
             )
@@ -86,18 +120,26 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("folder", type=Path)
     parser.add_argument("--workers", type=int, default=1)
+    parser.add_argument(
+        "--expanded",
+        action="store_true",
+        help="Fresh scenes including partial sweeps and the strings decoder",
+    )
     args = parser.parse_args()
     args.folder.mkdir(parents=True, exist_ok=False)
+    cases_by_type = {"additive": ADDITIVE, "strings": STRINGS, "shared": STRINGS[:4]}
+    modes = DECODERS
+    if args.expanded:
+        cases_by_type = dict(EXPANDED, shared=EXPANDED["strings"])
+        modes = [*DECODERS, "strings"]
     jobs = [
-        (args.folder, kind, spec)
-        for kind, cases in (("additive", ADDITIVE), ("strings", STRINGS), ("shared", STRINGS[:4]))
-        for spec in cases
+        (args.folder, kind, spec, modes) for kind, cases in cases_by_type.items() for spec in cases
     ]
     results = []
     with ProcessPoolExecutor(max_workers=args.workers) as pool:
         for group, seed, row in pool.map(run, jobs):
             results.append((group, seed, row))
-            print(group, seed, [row[d]["all"]["f1"] for d in DECODERS], flush=True)
+            print(group, seed, [row[d]["all"]["f1"] for d in modes], flush=True)
     save(args.folder / "benchmark.json", results)
     summary(results)
 

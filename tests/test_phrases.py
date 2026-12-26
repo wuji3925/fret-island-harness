@@ -42,7 +42,7 @@ def test_no_repeats_and_silence_are_neutral():
     assert not split_level(np.zeros(8), np.zeros(8, bool)).any()
 
 
-@pytest.mark.parametrize("decoder", ["phrases", "adaptive"])
+@pytest.mark.parametrize("decoder", ["phrases", "adaptive", "strings"])
 def test_joint_render_is_replayable_and_keeps_live_picking(tmp_path, decoder):
     paths, truth = exercise(tmp_path / "in", 17, 96, 3, 2, bars=8, capo=1)
     root = tmp_path / "take"

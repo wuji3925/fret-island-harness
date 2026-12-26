@@ -169,7 +169,7 @@ def calibrate(
     model=None,
     onsets=None,
     device="cpu",
-    decoder="adaptive",
+    decoder="strings",
     mix=None,
 ):
     """A new take. Callers never pass an earlier transcription or a score."""
@@ -180,8 +180,9 @@ def calibrate(
         raise ValueError("Invalid capo or meter")
     if not rhythm:
         raise ValueError("Refinement requires two guitar views. Use --rhythm or studio.")
-    if decoder not in ("adaptive", "phrases", "local"):
-        raise ValueError("Choose the adaptive, phrases or local decoder")
+    if decoder not in ("strings", "adaptive", "phrases", "local"):
+        raise ValueError("Choose the strings, adaptive, phrases or local decoder")
+    adaptive = decoder in ("adaptive", "strings")
     pair = [read(lead), read(rhythm)]
     size = max(map(len, pair))
     pair = [_same_size(y, size) for y in pair]
@@ -196,7 +197,7 @@ def calibrate(
 
         detector = Notes(onsets, device)
     pair, voices, total, spatial, fallback, selection = choose_views(
-        pair, g, cents, detector, model, explore=decoder == "adaptive"
+        pair, g, cents, detector, model, explore=adaptive
     )
     if beats is None and bpm is None:
         bpm = tempo(total.peaks() / 1000)
@@ -208,7 +209,7 @@ def calibrate(
     profiles = total.pitch * total.level[:, None]
     links = neighbours(beats, profiles, meter)
     structured = None
-    if decoder in ("phrases", "adaptive"):
+    if decoder == "phrases" or adaptive:
         from .phrases import decode
 
         structured = decode(
@@ -221,7 +222,8 @@ def calibrate(
             capo,
             cents,
             read(mix) if mix else None,
-            parts=pair if decoder == "adaptive" else None,
+            parts=pair if adaptive else None,
+            contact=decoder == "strings",
         )
     if structured is None:
         bare = [[] for _ in beats[:-1]]
@@ -247,7 +249,7 @@ def calibrate(
                 events,
                 g if g is not None else np.stack(pair, axis=1),
                 cents,
-                exact=decoder == "adaptive",
+                exact=adaptive,
             )
         }
     stages["rendered"] = _stage(events)

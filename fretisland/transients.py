@@ -76,15 +76,21 @@ def describe(cells, data, salience):
     return list(names), np.column_stack(cols)
 
 
-@lru_cache(maxsize=1)
-def coefficients():
-    return load(Path(__file__).with_name("transients.json"))
+@lru_cache(maxsize=2)
+def coefficients(diverse=False):
+    return load(Path(__file__).with_name("brushes.json" if diverse else "transients.json"))
 
 
-def classify(cells, data, salience):
-    params = coefficients()
+def classify(cells, data, salience, *, diverse=False):
     names, features = describe(cells, data, salience)
-    if names != params["features"]:
-        raise ValueError("Incompatible transient descriptor")
-    weights = np.asarray(params["weights"])
-    return expit(features @ weights + np.asarray(params["intercept"])).T
+
+    def predict(params):
+        if names != params["features"]:
+            raise ValueError("Incompatible transient descriptor")
+        weights = np.asarray(params["weights"])
+        return features @ weights + np.asarray(params["intercept"])
+
+    logits = predict(coefficients())
+    if diverse:
+        logits = 0.35 * logits + 0.65 * predict(coefficients(True))
+    return expit(logits).T
